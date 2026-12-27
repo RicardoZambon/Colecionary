@@ -164,6 +164,52 @@ public class CollectionArchiveTests(VaultApiFactory factory)
     }
 
     [Fact]
+    public async Task Import_OverwritingTwoCollectionsOfOneName_RestoresEachOntoItself()
+    {
+        var client = await factory.CreateAuthenticatedClientAsync("marcus@example.com");
+        var older = await SeedCollectionAsync(client, banner: null, photo: null);
+        var newer = await SeedCollectionAsync(client, banner: null, photo: null);
+        older = older with { Items = [older.Items[0] with { Name = "In the older one" }] };
+        newer = newer with { Name = older.Name, Items = [newer.Items[0] with { Name = "In the newer one" }] };
+        (await client.PutCollectionAsync(older)).EnsureSuccessStatusCode();
+        (await client.PutCollectionAsync(newer)).EnsureSuccessStatusCode();
+        var archive = await DownloadBytesAsync(client, "/api/export");
+
+        var asked = await PostArchiveAsync(client, archive);
+        Assert.Equal(HttpStatusCode.Conflict, asked.StatusCode);
+
+        await ImportAsync(client, archive, older.Id, newer.Id);
+
+        var all = await client.GetCollectionsAsync();
+        Assert.Equal("In the older one", Assert.Single(all.Single(c => c.Id == older.Id).Items).Name);
+        Assert.Equal("In the newer one", Assert.Single(all.Single(c => c.Id == newer.Id).Items).Name);
+    }
+
+    /// <summary>
+    /// One live collection, two archived ones that share its name: only one of
+    /// them may overwrite it, and it is the one that was exported from it.
+    /// </summary>
+    [Fact]
+    public async Task Import_NeverWritesTwoArchivedCollectionsOntoOneLiveCollection()
+    {
+        var client = await factory.CreateAuthenticatedClientAsync("marcus@example.com");
+        var deleted = await SeedCollectionAsync(client, banner: null, photo: null);
+        var kept = await SeedCollectionAsync(client, banner: null, photo: null);
+        deleted = deleted with { Items = [deleted.Items[0] with { Name = "From the deleted one" }] };
+        kept = kept with { Name = deleted.Name, Items = [kept.Items[0] with { Name = "From the kept one" }] };
+        (await client.PutCollectionAsync(deleted)).EnsureSuccessStatusCode();
+        (await client.PutCollectionAsync(kept)).EnsureSuccessStatusCode();
+        var archive = await DownloadBytesAsync(client, "/api/export");
+        (await client.DeleteAsync($"/api/collections/{deleted.Id}")).EnsureSuccessStatusCode();
+
+        await ImportAsync(client, archive, kept.Id);
+
+        var all = await client.GetCollectionsAsync();
+        Assert.Equal("From the kept one", Assert.Single(all.Single(c => c.Id == kept.Id).Items).Name);
+        Assert.Equal("From the deleted one", Assert.Single(all.Single(c => c.Id == deleted.Id).Items).Name);
+    }
+
+    [Fact]
     public async Task Import_LandsBesideALiveCollectionWhenTheAnswerIsNotToOverwrite()
     {
         var client = await factory.CreateAuthenticatedClientAsync("marcus@example.com");

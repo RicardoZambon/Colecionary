@@ -1227,6 +1227,11 @@ images/{imageId}.{ext}    <span class="c"># todas as imagens que o tenant possui
     <span class="where">backend: Vault.Application/Import/ImportService.cs</span>
   </li>
   <li>
+    Um grupo cujo pai não veio no arquivo <strong>sobe para a raiz</strong>. O
+    validador recusa um pai inexistente, então manter a referência perderia o
+    backup inteiro por causa de um grupo.
+  </li>
+  <li>
     Criar em vez de sobrescrever mantém o id do arquivo quando ele está livre
     (restaurar algo que você apagou traz os links de volta) e renomeia quando o
     nome está ocupado.

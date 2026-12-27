@@ -127,31 +127,52 @@ public sealed class ImportService(
     /// and matching on ids would offer to overwrite nothing while a
     /// same-named duplicate piles up beside it. Compared case-insensitively and
     /// trimmed — "Retro Consoles " and "retro consoles" are one collection to
-    /// everyone but a byte comparison. Names are not unique in this model, so
-    /// the first match wins and the client answers with an id, which is.
+    /// everyone but a byte comparison.
+    /// <para>
+    /// Names are not unique in this model, so each live collection is paired at
+    /// most once. Two archived collections landing on the same live one would
+    /// mean the second overwrites the first, and its items are gone. Among
+    /// namesakes the one with the archived id goes first: it is the collection
+    /// the backup was taken from. Whatever is left over has no pair and lands as
+    /// a new collection.
+    /// </para>
     /// </remarks>
     private async Task<ImportPlan> PlanAsync(
         IReadOnlyList<CollectionDto> incoming,
         CancellationToken ct)
     {
         var live = await collections.ListIdentitiesAsync(ct);
-        var byName = new Dictionary<string, CollectionIdentity>(StringComparer.OrdinalIgnoreCase);
-        foreach (var candidate in live)
-        {
-            byName.TryAdd(candidate.Name.Trim(), candidate);
-        }
+        var matches = new CollectionIdentity?[incoming.Count];
+
+        // Two passes, so that a namesake earlier in the archive cannot take the
+        // collection a later entry was exported from.
+        Pair((source, candidate) => SameName(source, candidate)
+            && string.Equals(source.Id, candidate.Id, StringComparison.Ordinal));
+        Pair(SameName);
 
         return new ImportPlan(
         [
-            .. incoming.Select(source =>
-            {
-                var match = byName.GetValueOrDefault(source.Name.Trim());
-                return new ImportEntry(
-                    source.Name,
-                    match?.Id,
-                    match is null ? null : CollectionVersions.ToETag(match.Version));
-            }),
+            .. incoming.Select((source, i) => new ImportEntry(
+                source.Name,
+                matches[i]?.Id,
+                matches[i] is { } match ? CollectionVersions.ToETag(match.Version) : null)),
         ]);
+
+        void Pair(Func<CollectionDto, CollectionIdentity, bool> belongs)
+        {
+            for (var i = 0; i < incoming.Count; i++)
+            {
+                if (matches[i] is null
+                    && live.Find(candidate => belongs(incoming[i], candidate)) is { } match)
+                {
+                    matches[i] = match;
+                    live.Remove(match);
+                }
+            }
+        }
+
+        static bool SameName(CollectionDto source, CollectionIdentity candidate) =>
+            string.Equals(source.Name.Trim(), candidate.Name.Trim(), StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
