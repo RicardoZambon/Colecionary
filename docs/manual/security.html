@@ -124,6 +124,7 @@
   <tbody>
     <tr><td>Hash de senha</td><td><code>PasswordHasher</code> do ASP.NET Identity (PBKDF2) — a única peça do Identity usada</td></tr>
     <tr><td>Token</td><td>JWT HS256, 8 h (<code>Jwt:LifetimeMinutes</code> = 480), <code>ClockSkew</code> de 1 min</td></tr>
+    <tr><td>Papel vigente</td><td>Lido do banco a cada requisição autenticada (<code>CurrentMembership</code>), não do token. Mudar o papel de alguém vale na requisição seguinte; quem saiu da conta recebe <code>401</code> (<a href="decisions.html">ADR-89</a>)</td></tr>
     <tr><td>Claims</td><td><code>sub</code>, <code>tenant_id</code>, <code>email</code>, <code>name</code>, <code>role</code>, <code>plan</code>. <code>MapInboundClaims = false</code>: os nomes crus são preservados</td></tr>
     <tr><td>Autorização</td><td><strong>Deny-by-default</strong>: <code>FallbackPolicy = DefaultPolicy</code>. Anônimo só onde há <code>[AllowAnonymous]</code> explícito</td></tr>
     <tr><td>Políticas de papel</td><td>Nomeadas em <code>VaultPolicies</code>. <code>CanWrite</code> (Owner, Editor) guarda coleções, itens, bytes de imagem e enquadramento; <code>CanAdminister</code> (Owner) guarda membros, configurações do tenant e importação de arquivo</td></tr>
