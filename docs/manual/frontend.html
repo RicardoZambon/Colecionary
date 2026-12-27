@@ -563,6 +563,12 @@
     “Excluir” em massa e “Salvar item” param de se oferecer enquanto a escrita
     corre (<a href="decisions.html">ADR-64</a>).
   </p>
+  <p>
+    A ordem manual pendente é gravada na coleção <strong>a que pertence</strong>,
+    não na que está na tela. O roteador reaproveita a página entre coleções, então
+    quem arrasta um item e abre outra coleção em seguida já está nela quando o
+    <em>debounce</em> dispara. Comparar as duas descartava o arraste em silêncio.
+  </p>
 </div>
 
 <div class="callout danger">

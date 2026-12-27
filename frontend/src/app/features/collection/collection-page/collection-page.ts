@@ -835,6 +835,10 @@ export class CollectionPage {
       visible[from],
       visible[to],
     );
+    // There is one slot for an unsaved order. Another collection's goes out now
+    // rather than being replaced by this one.
+    const waiting = this.pendingOrder();
+    if (waiting && waiting.id !== collection.id) void this.persistOrder();
     this.pendingOrder.set({ id: collection.id, items: next });
     this.moveAnnouncement.set(
       this.i18n.t('browse.moved', {
@@ -875,8 +879,11 @@ export class CollectionPage {
 
   private async persistOrder(): Promise<void> {
     const pending = this.pendingOrder();
-    const collection = this.collection();
-    if (!pending || !collection || pending.id !== collection.id) return;
+    // The collection the order belongs to, not the one on screen: the router
+    // reuses this page between collections, so the user may already be on
+    // another one, and comparing the two dropped their last move in silence.
+    const collection = this.store.collection(pending?.id);
+    if (!pending || !collection) return;
     try {
       await this.store.updateCollection({ ...collection, items: pending.items });
       this.toast.success(this.i18n.t('toast.order.saved'));
