@@ -958,6 +958,10 @@ export const ptBR: Record<MessageKey, string> = {
   'csvImport.error.tooManyRows': 'Mais de {max} linhas de uma vez — divida o arquivo e importe em partes.',
   'csvImport.error.tooManyCopies': 'Mais de {max} exemplares em uma linha só.',
   'csvImport.error.condition': '“{value}” não é um estado que dê para ler.',
+  'csvImport.error.tooLong': 'O texto de “{column}” passa de {max} caracteres.',
+  'csvImport.error.year': '“{value}” não é um ano entre 0 e 3000.',
+  'csvImport.error.value':
+    '“{value}” não é um valor que dê para guardar. Deixe a célula vazia quando não houver estimativa.',
   'csvImport.error.copies': '“{value}” não é um número de exemplares.',
   'csvImport.error.ambiguousGroup':
     'Mais de um grupo se chama “{name}”. Escreva o caminho inteiro, como Bronze / V1.',

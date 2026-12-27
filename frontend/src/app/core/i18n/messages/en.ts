@@ -1027,6 +1027,10 @@ export const en = {
   'csvImport.error.tooManyRows': 'More than {max} rows at once — split the file and import it in parts.',
   'csvImport.error.tooManyCopies': 'More than {max} copies on one row.',
   'csvImport.error.condition': '“{value}” is not a condition this reads.',
+  'csvImport.error.tooLong': 'The text under “{column}” is longer than {max} characters.',
+  'csvImport.error.year': '“{value}” is not a year between 0 and 3000.',
+  'csvImport.error.value':
+    '“{value}” is not an amount this can store. Leave the cell empty when there is no estimate.',
   'csvImport.error.copies': '“{value}” is not a number of copies.',
   'csvImport.error.ambiguousGroup':
     'More than one group is called “{name}”. Write the whole path instead, like Bronze / V1.',

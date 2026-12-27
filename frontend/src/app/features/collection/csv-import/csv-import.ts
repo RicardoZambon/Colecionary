@@ -162,9 +162,26 @@ export const MAX_IMPORT_ROWS = 2000;
  * physical objects the collection claims to hold, and 500 of them is a data
  * loss nobody notices until the totals are wrong.
  */
-export const MAX_COPIES_PER_ROW = 99;
+export const MAX_COPIES_PER_ROW = 50;
 
-const PATH_SEPARATOR = /\s*[/>]\s*/;
+/**
+ * What the server accepts, mirrored from its validators.
+ *
+ * The import is one PUT, so a single row over a limit used to refuse the whole
+ * file *after* a preview that had promised it. Checked here, that row becomes
+ * an issue on its own line and the others go in.
+ */
+const LIMITS = {
+  name: 200,
+  description: 4000,
+  tag: 50,
+  fieldName: 100,
+  fieldValue: 1000,
+  year: 3000,
+  value: 9_999_999_999.99,
+} as const;
+
+const PATH_SEPARATOR = /\s*[/>]\s*/g;
 
 /** Combining marks, stripped after NFD so accents stop mattering. */
 const COMBINING = /[̀-ͯ]/g;
@@ -319,7 +336,47 @@ function readTags(raw: string): string[] {
     .filter(Boolean);
 }
 
+type Refusal = Omit<CsvImportIssue, 'line'>;
+
+/** The first text over the limit, named by its column's own heading. */
+function tooLong(
+  column: ResolvedColumn | undefined,
+  texts: readonly string[],
+  max: number,
+): Refusal | null {
+  return column && texts.some(text => text.length > max)
+    ? { key: 'csvImport.error.tooLong', params: { column: column.header, max } }
+    : null;
+}
+
+/**
+ * A number that cannot be read, or that the server would refuse.
+ *
+ * Words are refused rather than read as zero: "a combinar" in the value column
+ * is not an estimate of nothing, and "desconhecido" is not the year 0. A blank
+ * or a dash still means what the format says it means.
+ */
+function badNumber(raw: string, max: number, key: MessageKey): Refusal | null {
+  if (isBlank(raw)) return null;
+  const parsed = parseAmount(raw);
+  return !/\d/.test(raw) || parsed < 0 || parsed > max
+    ? { key, params: { value: raw.trim() } }
+    : null;
+}
+
 // --- destination resolution ------------------------------------------------
+
+/** The segments of a path, as positions, so that neighbours can be rejoined verbatim. */
+function pathSegments(raw: string): { start: number; end: number }[] {
+  const out: { start: number; end: number }[] = [];
+  let start = 0;
+  for (const match of raw.matchAll(PATH_SEPARATOR)) {
+    if (match.index > start) out.push({ start, end: match.index });
+    start = match.index + match[0].length;
+  }
+  if (start < raw.length) out.push({ start, end: raw.length });
+  return out;
+}
 
 interface GroupResolution {
   id: string;
@@ -383,11 +440,15 @@ function resolveDestination(
   raw: string,
   create: (name: string, parentId: string | null) => GroupNode,
 ): GroupResolution {
-  const parts = raw.trim().split(PATH_SEPARATOR).filter(Boolean);
+  const text = raw.trim();
+  const parts = pathSegments(text);
   if (!parts.length) return { id: scopeId, sectionId: '', created: false };
 
-  if (parts.length === 1) {
-    const key = nameKey(parts[0]);
+  // The whole cell as one name, before reading it as a path: a group really can
+  // be called `AC/DC`, and splitting that built AC > DC beside it and filled it
+  // with second copies of the items.
+  {
+    const key = nameKey(parts.length === 1 ? text.slice(parts[0].start, parts[0].end) : text);
 
     // The open group answers to its own name, and wins outright.
     //
@@ -414,15 +475,27 @@ function resolveDestination(
     if (matches.length > 1) {
       return { id: scopeId, sectionId: '', created: false, error: 'csvImport.error.ambiguousGroup' };
     }
+    // Asked only now, so a group that is really called "NA" is still reachable.
+    if (isBlank(text)) return { id: scopeId, sectionId: '', created: false };
   }
 
   let parentId: string | null = scopeId || null;
   let created = false;
-  for (const [index, part] of parts.entries()) {
-    const key = nameKey(part);
-    const existing = childrenOf(groups, parentId).find(g => nameKey(g.name) === key);
-    if (existing) {
-      parentId = existing.id;
+  for (let index = 0; index < parts.length; ) {
+    // The longest run of segments that names a child wins, for the same reason
+    // as above: `Rock / AC/DC / Live` has three levels, not four.
+    const children = childrenOf(groups, parentId);
+    let taken = 0;
+    for (let last = parts.length - 1; last >= index && !taken; last--) {
+      const key = nameKey(text.slice(parts[index].start, parts[last].end));
+      const existing = children.find(g => nameKey(g.name) === key);
+      if (existing) {
+        parentId = existing.id;
+        taken = last - index + 1;
+      }
+    }
+    if (taken) {
+      index += taken;
       continue;
     }
     // Nothing under this name is a group. Before inventing one, the last
@@ -430,14 +503,19 @@ function resolveDestination(
     // how `Cavaleiros / Ouro` reaches the Ouro *section* rather than growing a
     // twin group beside it. A newly created parent has no sections, so this
     // simply misses and the walk carries on creating.
-    if (index === parts.length - 1) {
-      const divider = matchSection(sections, parentId ?? '', part);
-      if (divider) return { id: parentId ?? '', sectionId: divider, created };
-    }
-    const node = create(part, parentId);
+    // "Last" is whatever is left, so a divider's own name may hold a slash too.
+    const divider = matchSection(
+      sections,
+      parentId ?? '',
+      text.slice(parts[index].start, parts[parts.length - 1].end),
+    );
+    if (divider) return { id: parentId ?? '', sectionId: divider, created };
+
+    const node = create(text.slice(parts[index].start, parts[index].end), parentId);
     groups.push(node);
     parentId = node.id;
     created = true;
+    index++;
   }
   return { id: parentId ?? '', sectionId: '', created };
 }
@@ -611,7 +689,10 @@ export function planCsvImport(
       .map(field => field.name),
   );
   const declaredColumns = columns.filter(column => column.role === 'field');
-  const fieldColumns = declaredColumns.filter(column => !copyScopedNames.has(column.field!));
+  const overlongColumns = declaredColumns.filter(c => c.field!.length > LIMITS.fieldName);
+  const fieldColumns = declaredColumns.filter(
+    column => !copyScopedNames.has(column.field!) && !overlongColumns.includes(column),
+  );
 
   // Name → the item that answers to it, per group, so a duplicate is one lookup
   // rather than a scan per row. Rows planned in this run join it, so a file
@@ -635,6 +716,13 @@ export function planCsvImport(
       params: { name: column.field! },
     });
   }
+  for (const column of overlongColumns) {
+    issues.push({
+      line: header.line,
+      key: 'csvImport.error.tooLong',
+      params: { column: `${column.field!.slice(0, 30)}…`, max: LIMITS.fieldName },
+    });
+  }
   const rows: PlannedRow[] = [];
   const fieldValues = new Map<string, string[]>();
   const thisYear = new Date().getFullYear();
@@ -648,6 +736,24 @@ export function planCsvImport(
       // A row with no name is the one thing no guess can repair, and it is also
       // what a line of stray delimiters looks like.
       issues.push({ line: record.line, key: 'csvImport.error.noName' });
+      continue;
+    }
+
+    // Before the destination is resolved, because resolving creates groups and a
+    // row that is left out must not leave an empty one behind.
+    const groupText = cell(groupColumn).trim();
+    const refused =
+      tooLong(nameColumn, [name], LIMITS.name) ??
+      tooLong(groupColumn, pathSegments(groupText).map(s => groupText.slice(s.start, s.end)), LIMITS.name) ??
+      tooLong(descriptionColumn, [cell(descriptionColumn).trim()], LIMITS.description) ??
+      tooLong(tagsColumn, readTags(cell(tagsColumn)), LIMITS.tag) ??
+      fieldColumns
+        .map(column => tooLong(column, [cell(column).trim()], LIMITS.fieldValue))
+        .find(found => found !== null) ??
+      badNumber(cell(yearColumn), LIMITS.year, 'csvImport.error.year') ??
+      badNumber(cell(valueColumn), LIMITS.value, 'csvImport.error.value');
+    if (refused) {
+      issues.push({ line: record.line, ...refused });
       continue;
     }
 
