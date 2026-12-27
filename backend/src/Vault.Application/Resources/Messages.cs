@@ -39,6 +39,7 @@ public static class Messages
         nameof(SortDirectionInvalid), nameof(SortKeyInvalid),
         nameof(GroupParentMustExist), nameof(GroupParentCycle), nameof(TooManyPhotos),
         nameof(TooManyCopies), nameof(CopyIdsMustBeUnique), nameof(SectionIdsMustBeUnique),
+        nameof(GroupIdsMustBeUnique), nameof(ItemIdsMustBeUnique), nameof(MemberEmailsMustBeUnique),
         nameof(ConditionInvalid),
         nameof(CopyStatusInvalid), nameof(AcquiredOnImplausible), nameof(RoleInvalid),
         nameof(PlanInvalid), nameof(CurrencyInvalid),
@@ -96,6 +97,9 @@ public static class Messages
     public static string TooManyPhotos => Get(nameof(TooManyPhotos));
     public static string TooManyCopies => Get(nameof(TooManyCopies));
     public static string CopyIdsMustBeUnique => Get(nameof(CopyIdsMustBeUnique));
+    public static string GroupIdsMustBeUnique => Get(nameof(GroupIdsMustBeUnique));
+    public static string ItemIdsMustBeUnique => Get(nameof(ItemIdsMustBeUnique));
+    public static string MemberEmailsMustBeUnique => Get(nameof(MemberEmailsMustBeUnique));
     public static string SectionIdsMustBeUnique => Get(nameof(SectionIdsMustBeUnique));
     public static string ConditionInvalid => Get(nameof(ConditionInvalid));
     public static string CopyStatusInvalid => Get(nameof(CopyStatusInvalid));

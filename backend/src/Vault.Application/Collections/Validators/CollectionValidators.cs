@@ -24,6 +24,23 @@ public static partial class IdRules
 public static class CollectionRules
 {
     public const int MaxNameLength = 200;
+
+    /// <summary>
+    /// The largest amount the <c>decimal(12, 2)</c> columns hold. Anything above
+    /// it fails inside the database, as a 500 that explains nothing.
+    /// </summary>
+    public const decimal MaxAmount = 9_999_999_999.99m;
+
+    /// <summary>
+    /// Whether the keys are distinct <em>to the database</em>, whose collation
+    /// ignores case. An ordinal check would let "a" and "A" through to a
+    /// primary key violation.
+    /// </summary>
+    public static bool AreDistinct(IEnumerable<string> keys)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        return keys.All(seen.Add);
+    }
 }
 
 public sealed class CreateCollectionRequestValidator : AbstractValidator<CreateCollectionRequest>
@@ -144,7 +161,7 @@ public sealed class ItemDtoValidator : AbstractValidator<ItemDto>
         RuleFor(i => i.Name).NotEmpty().MaximumLength(200);
         RuleFor(i => i.Description).NotNull().MaximumLength(4000);
         RuleFor(i => i.Year).InclusiveBetween(0, 3000);
-        RuleFor(i => i.Value).GreaterThanOrEqualTo(0);
+        RuleFor(i => i.Value).GreaterThanOrEqualTo(0).LessThanOrEqualTo(CollectionRules.MaxAmount);
         RuleFor(i => i.GroupId).MaximumLength(64);
         // A reference, not an id of its own: "" is "no section" and has to pass.
         RuleFor(i => i.SectionId).MaximumLength(64);
@@ -174,8 +191,9 @@ public sealed class ItemDtoValidator : AbstractValidator<ItemDto>
                 .WithMessage(_ => Messages.ConditionInvalid);
             copy.RuleFor(c => c.Status).Must(s => s is "Keep" or "ForTrade" or "ForSale")
                 .WithMessage(_ => Messages.CopyStatusInvalid);
-            copy.RuleFor(c => c.Price).GreaterThanOrEqualTo(0);
-            copy.RuleFor(c => c.Value).GreaterThanOrEqualTo(0).When(c => c.Value.HasValue);
+            copy.RuleFor(c => c.Price).GreaterThanOrEqualTo(0).LessThanOrEqualTo(CollectionRules.MaxAmount);
+            copy.RuleFor(c => c.Value).GreaterThanOrEqualTo(0).LessThanOrEqualTo(CollectionRules.MaxAmount)
+                .When(c => c.Value.HasValue);
             copy.RuleFor(c => c.AcquiredOn).Must(d => d!.Value.Year is >= 1 and <= 3000)
                 .When(c => c.AcquiredOn.HasValue)
                 .WithMessage(_ => Messages.AcquiredOnImplausible);
@@ -239,9 +257,18 @@ public sealed class CollectionDtoValidator : AbstractValidator<CollectionDto>
         // Ids have to be distinct here and not merely on the way in: the graph
         // merge keys its replacement list by id, so a duplicate would fail deep
         // inside persistence as a 500 instead of as the 400 it is.
+        RuleFor(c => c.Groups)
+            .Must(g => CollectionRules.AreDistinct(g.Select(x => x.Id)))
+            .WithMessage(_ => Messages.GroupIdsMustBeUnique);
         RuleFor(c => c.Sections)
-            .Must(s => s.Select(x => x.Id).Distinct(StringComparer.Ordinal).Count() == s.Count)
+            .Must(s => CollectionRules.AreDistinct(s.Select(x => x.Id)))
             .WithMessage(_ => Messages.SectionIdsMustBeUnique);
+        RuleFor(c => c.Items)
+            .Must(i => CollectionRules.AreDistinct(i.Select(x => x.Id)))
+            .WithMessage(_ => Messages.ItemIdsMustBeUnique);
+        RuleFor(c => c.Members)
+            .Must(m => CollectionRules.AreDistinct(m.Select(x => x.Email)))
+            .WithMessage(_ => Messages.MemberEmailsMustBeUnique);
         RuleForEach(c => c.Sections).SetValidator(sectionValidator);
         RuleForEach(c => c.Items).SetValidator(itemValidator);
         RuleForEach(c => c.Members).SetValidator(memberValidator);
