@@ -4,10 +4,7 @@ import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import {
-  MAX_UPLOAD_BYTES,
-  PhotoUploadService,
-} from '../../../core/state/photo-upload.service';
+import { PhotoUploadService } from '../../../core/state/photo-upload.service';
 import { UiPhotoManager } from './photo-manager';
 
 @Component({
@@ -153,12 +150,10 @@ describe('UiPhotoManager — the queue belongs to the surface showing it', () =>
     const { fixture } = mount();
     const uploads = TestBed.inject(PhotoUploadService);
 
-    // A rejection needs no server: the size check is local, which is the whole
+    // A rejection needs no server: the type check is local, which is the whole
     // reason the item page was routed through this service too.
-    const tooBig = new File([new Uint8Array(MAX_UPLOAD_BYTES + 1)], 'huge.jpg', {
-      type: 'image/jpeg',
-    });
-    void uploads.add([tooBig], 3);
+    const notAPhoto = new File([new Uint8Array(3)], 'sheet.pdf', { type: 'application/pdf' });
+    void uploads.add([notAPhoto], 3);
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelectorAll('.upload--failed')).toHaveLength(1);
 

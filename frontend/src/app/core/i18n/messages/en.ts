@@ -192,6 +192,8 @@ export const en = {
   'photos.coverHint': 'The first photo is the cover. Drag or use “Make cover” to change it.',
   'upload.error.notAnImage': 'Not an image',
   'upload.error.tooLarge': 'Larger than 5 MB',
+  'upload.error.heic': 'This browser cannot open HEIC photos. Save it as JPEG and try again.',
+  'upload.error.unreadable': 'This browser cannot open this image. Try JPEG or PNG.',
   'upload.error.tooMany': 'No room left',
   'upload.error.failed': 'Upload failed',
   'ui.focus.chooseView': 'Choose what to show',

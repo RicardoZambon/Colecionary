@@ -8,6 +8,7 @@
     "watch": "ng build --watch --configuration development",
     "test": "ng test",
     "verify:browser": "node e2e/verify.mjs",
+    "verify:photos": "node e2e/verify-photos.mjs",
     "check:literals": "node scripts/check-inline-literals.mjs"
   },
   "private": true,

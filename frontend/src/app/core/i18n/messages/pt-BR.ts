@@ -164,6 +164,8 @@ export const ptBR: Record<MessageKey, string> = {
   'photos.coverHint': 'A primeira foto é a capa. Arraste ou use “Tornar capa” para mudar.',
   'upload.error.notAnImage': 'Não é uma imagem',
   'upload.error.tooLarge': 'Maior que 5 MB',
+  'upload.error.heic': 'Este navegador não abre fotos HEIC. Salve como JPEG e tente de novo.',
+  'upload.error.unreadable': 'Este navegador não abre esta imagem. Tente JPEG ou PNG.',
   'upload.error.tooMany': 'Sem espaço',
   'upload.error.failed': 'Falha no envio',
   'ui.focus.chooseView': 'Escolha o que mostrar',
