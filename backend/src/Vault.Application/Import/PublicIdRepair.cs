@@ -9,10 +9,11 @@ namespace Vault.Application.Import;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Group, item and copy ids must match <see cref="IdRules.PublicId"/>, but rows
-/// predating that rule do not: the demo seed names a group <c>Pokémon</c> and a
-/// Store checklist names one <c>Launch era</c>, both of which use the group's
-/// display name as its id. Those collections exist in real vaults, so an import
+/// Group, item and copy ids must match <see cref="IdRules.PublicId"/>, but
+/// archives predating that rule do not: the demo seed named a group
+/// <c>Pokémon</c> and a Store checklist named one <c>Launch era</c>, both of
+/// which used the group's display name as its id. Stored rows were repaired by
+/// the <c>RepairGroupIds</c> migration; backups cannot be, so an import
 /// that simply validated the archive would refuse to restore precisely the
 /// backups most worth having.
 /// </para>
@@ -86,6 +87,6 @@ public static class PublicIdRepair
     /// The prefix only makes a generated id legible in a database dump; nothing
     /// reads it back.
     /// </summary>
-    private static string Usable(string id, string prefix) =>
+    public static string Usable(string id, string prefix) =>
         IdRules.PublicId().IsMatch(id) ? id : $"{prefix}{Guid.NewGuid():N}"[..16];
 }
