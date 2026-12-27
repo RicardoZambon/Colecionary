@@ -895,6 +895,10 @@ export const ptBR: Record<MessageKey, string> = {
   'itemForm.copyFieldAria': '{name} da cópia nº {n}',
 
   // --- importação por CSV ---------------------------------------------------
+  'csvExport.open': 'Exportar',
+  'csvExport.openTitle': 'Baixar todos os itens em uma planilha',
+  'csvExport.itemId': 'ID do item',
+  'csvExport.fieldPrefix': 'Campo',
   'csvImport.open': 'Importar',
   'csvImport.openTitle': 'Importar itens de uma planilha',
   'csvImport.title': 'Importar itens',

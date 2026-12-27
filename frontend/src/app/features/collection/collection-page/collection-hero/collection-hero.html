@@ -97,6 +97,18 @@
         <span class="value">{{ scope().value | itemValue: currency() }}</span>
       </div>
     }
+    <!-- Outside the write controls: taking a copy of what you can already read
+         changes nothing, so a reader gets it too. -->
+    @if (collection().items.length) {
+      <ui-button
+        variant="ghost"
+        size="sm"
+        [title]="'csvExport.openTitle' | t"
+        (click)="exportRequested.emit()"
+      >
+        <span class="btn-label"><ui-icon name="download" [size]="14" />{{ 'csvExport.open' | t }}</span>
+      </ui-button>
+    }
     <!-- Who is on the collection is worth seeing either way, but the link
          behind it lands on a route `canEditGuard` turns back — so a reader gets
          the faces without a journey that ends where it started. The stack keeps

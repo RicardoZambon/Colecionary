@@ -412,8 +412,12 @@ Full detail and rationale in [`docs/frontend-standards.md`](docs/frontend-standa
    screen, so `Cavaleiros / Ouro` reaches the Ouro *divider* when no group answers
    to the name; only the last level, and a group of that name wins. Sections are
    matched, never created: a section's identity is its position (rule 5) and a
-   file cannot say where a new one goes. Full detail in
-   [`docs/manual/flows.html`](docs/manual/flows.html) §16 and ADR-67/68/72.
+   file cannot say where a new one goes. **The export writes this same table,
+   and the import must read it back unchanged**: `csv-format.ts` owns every
+   spelling for both, `ID do item` says which item a row is, and
+   `csv-round-trip.spec.ts` holds them together. A new column goes in both or in
+   neither, and every cell written passes `guardCell`. Full detail in
+   [`docs/manual/flows.html`](docs/manual/flows.html) §16–17 and ADR-67/68/72/91.
 
 22. **A field is declared by the collection or by a group, and its `scope` says
    which record holds the value.** The two axes are orthogonal: `collection.fields`

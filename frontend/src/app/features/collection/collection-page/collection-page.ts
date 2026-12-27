@@ -69,6 +69,9 @@ import { ItemGrid } from './item-grid/item-grid';
 import { ItemList, RowPick } from './item-list/item-list';
 import { BulkBar } from './bulk-bar/bulk-bar';
 import { BulkPatch, applyBulkPatch, removeItems } from './bulk-patch';
+import { isoDate } from '../../../core/utils/date.util';
+import { saveFile } from '../../../core/utils/download.util';
+import { exportFileName, exportItems } from '../csv-import/csv-export';
 import { CsvImportDialog } from '../csv-import/csv-import-dialog';
 import { CsvImportPlan, applyCsvImport } from '../csv-import/csv-import';
 import {
@@ -718,6 +721,25 @@ export class CollectionPage {
     this.toast.flash(
       this.i18n.plural(count, 'toast.csvImport.done.one', 'toast.csvImport.done.other'),
     );
+  }
+
+  /**
+   * Every item as a spreadsheet, whatever the filters show: a file that quietly
+   * held half of the collection would look like a whole one.
+   */
+  protected exportCsv(): void {
+    const collection = this.collection();
+    if (!collection) return;
+    const decimal = (0.1).toLocaleString(this.i18n.locale())[1];
+    const csv = exportItems(
+      { ...collection, items: [...this.sourceItems()] },
+      { t: key => this.i18n.t(key), decimal },
+    );
+    saveFile({
+      // Without the mark, Excel reads the accents as another encoding.
+      blob: new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' }),
+      filename: exportFileName(collection.name, isoDate(new Date())),
+    });
   }
 
   /** Whether anything is narrowing the list beyond the group itself. */

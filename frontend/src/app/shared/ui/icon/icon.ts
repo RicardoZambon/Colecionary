@@ -34,6 +34,7 @@ export const ICON_NAMES = [
   'contrast',
   'eye',
   'upload',
+  'download',
 ] as const;
 
 export type IconName = (typeof ICON_NAMES)[number];
@@ -198,6 +199,11 @@ const FILLED: readonly IconName[] = ['diamond', 'drag'];
         @case ('upload') {
           <path d="M12 16.5V3.4" />
           <path d="M7.2 8.2 12 3.4l4.8 4.8" />
+          <path d="M3.6 15.4v3.4a1.8 1.8 0 0 0 1.8 1.8h13.2a1.8 1.8 0 0 0 1.8-1.8v-3.4" />
+        }
+        @case ('download') {
+          <path d="M12 3.4v13.1" />
+          <path d="M7.2 11.7 12 16.5l4.8-4.8" />
           <path d="M3.6 15.4v3.4a1.8 1.8 0 0 0 1.8 1.8h13.2a1.8 1.8 0 0 0 1.8-1.8v-3.4" />
         }
         @case ('filter') {

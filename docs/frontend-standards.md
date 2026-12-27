@@ -745,7 +745,7 @@ yourself computing one of these things inline, that is the bug.
 | `core/utils/tags.util.ts` | what a tag *is*: `normalizeTag` (trim, and deliberately **not** lower-case — a tag is user data and rewriting somebody's capitalisation is the silent normalisation that makes a field feel broken), `withTagAdded` / `withTagRemoved` (case-insensitive comparison, so `boxed` and `Boxed` can never both exist, returning the **same array reference** on a no-op so a bulk apply does not burn a version writing nothing), `isReservedTag` / `editableTags` (the derived `wanted` tag is never offered), and `tagsInUse` for completions |
 | `core/utils/field-format.util.ts` | rendering a custom-field value: `date` through `formatDate`, `number` through `Intl.NumberFormat` — **deliberately not the money formatter**, because a field typed `number` is a catalogue number or a print run and rendering `12` as `US$ 12,00` invents a currency the data never claimed. Display only; ordering stays on the raw value in `sort.util.ts`. An unparseable value is echoed back, because the field is free text underneath |
 | `core/utils/list-totals.util.ts` | `listTotals` — the row count and per-currency totals under a **filtered visible list**. Not `ownedValueByCurrency`, which is vault-wide, and not `group-stats.util.ts`, which measures a subtree against a target |
-| `core/utils/csv.util.ts` | delimited text and nothing above it: `detectDelimiter` (counts `;`/`,`/tab **outside quotes** in the header), `parseCsv` (RFC-4180 quoting, CRLF, and it strips the BOM Excel writes — left in place it becomes part of the first heading and the Name column vanishes with nothing on screen to explain why), `toCsv`. Every record carries the **line it started on**, not the one it ended on, so an error points at the right place in the user's file |
+| `core/utils/csv.util.ts` | delimited text and nothing above it: `detectDelimiter` (counts `;`/`,`/tab **outside quotes** in the header), `parseCsv` (RFC-4180 quoting, CRLF, and it strips the BOM Excel writes — left in place it becomes part of the first heading and the Name column vanishes with nothing on screen to explain why), `toCsv`, and `guardCell` / `unguardCell` (an apostrophe before anything a spreadsheet would run as a formula, and its exact inverse). Every record carries the **line it started on**, not the one it ended on, so an error points at the right place in the user's file |
 | `core/utils/money.util.ts` | `ceilToCents`, `SUPPORTED_CURRENCIES`, and `parseAmount` — the inverse of `formatMoney` and as tolerant as that one is strict, because its inputs are typed fields, spreadsheet cells and columns copied out of the app's own table. **The last separator decides:** whichever of `.` and `,` comes last is the decimal point when one or two digits follow, every separator is a thousands mark otherwise. That reads `4.200,00`, `4,200.00`, `4.200` and `12,5` without being told which locale wrote them — no fixed rule can, since `1,234` is a thousand in en-US and one-and-a-bit in pt-BR. A currency symbol, a space and the `—` the table prints for "nothing" all pass, and anything with no digit is `0`, which is exactly what `Item.value` means by "not estimated" |
 | `core/utils/currency.util.ts`, `date.util.ts`, `focal.util.ts`, `download.util.ts` | as before |
 
@@ -759,7 +759,10 @@ as the only channel between them, so the preview cannot describe something
 other than what gets written; its `resolveDestination` reads the **last** level
 of a `Grupo` path as a section of the group it reached when no group answers to
 the name, because on screen a divider reads as a level of the tree and a file
-written from the screen says `Cavaleiros / Ouro`), and
+written from the screen says `Cavaleiros / Ouro`),
+`csv-import/csv-export.ts` (`exportItems`, the same table the other way),
+`csv-import/csv-format.ts` (how a cell is spelled, shared by both, so that
+neither side changes a spelling alone), and
 `item-form-page/unsaved-item.guard.ts`.
 
 ### The session boundary
