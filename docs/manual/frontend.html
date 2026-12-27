@@ -413,7 +413,8 @@
     <tr>
       <td><code>PhotoUploadService</code></td>
       <td>Fila sequencial de uploads com progresso</td>
-      <td>Limite de 5 MB, espelhando <code>ImageService.MaxBytes</code></td>
+      <td>Não confere tamanho: <code>ImagesApi</code> reduz a foto com o
+          <code>PhotoPreparer</code> e recusa só o que não couber em 5 MB</td>
     </tr>
     <tr>
       <td><code>ConflictService</code></td>

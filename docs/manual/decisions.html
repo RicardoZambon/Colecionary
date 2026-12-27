@@ -902,6 +902,15 @@
   </dl></div>
 </details>
 
+<details class="adr">
+  <summary><span class="id">ADR-90</span> Toda foto é redesenhada no navegador antes do envio, não só as grandes</summary>
+  <div class="body"><dl>
+    <dt>Contexto</dt><dd>O servidor aceita até 5 MB, e muitas fotos de celular passam disso: a pessoa recebia "Maior que 5 MB" e nenhuma saída. As que cabiam iam com tudo o que a câmera grava no arquivo, inclusive o local.</dd>
+    <dt>Decisão</dt><dd>O <code>PhotoPreparer</code> desenha cada foto num <code>canvas</code> e envia o resultado. Ele é chamado dentro do <code>ImagesApi</code>, então nenhuma tela consegue esquecer. Fotos pequenas também passam por ali: um <code>canvas</code> só guarda pixels, enquanto procurar os dados ocultos exigiria conhecer todos os lugares em que cada formato pode guardá-los. A qualidade cai antes do tamanho, e o tamanho nunca fica abaixo do que a página do item desenha. O limite do servidor não muda.</dd>
+    <dt>Consequência</dt><dd>Um JPEG perde um pouco de qualidade ao ser gravado de novo, e o <code>full</code> deixa de ser o arquivo original: quem quer guardar o original precisa guardá-lo fora do app. Um WebP, AVIF ou PNG animado vira imagem parada; o GIF passa intacto. Quem chama a API sem o app não passa por essa etapa. As fotos já guardadas não mudam.</dd>
+  </dl></div>
+</details>
+
 <div class="pagenav"></div>
 </main>
 </div>

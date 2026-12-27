@@ -351,6 +351,12 @@ npm test -- --watch=false</code></pre>
       <td>Uma reimportação para corrigir o ano apaga fotos, notas e preços pagos</td>
     </tr>
     <tr>
+      <td>A foto enviada não é o arquivo escolhido: em pé, até 5 MB, sem dados ocultos</td>
+      <td><code>photo.util.spec.ts</code>, <code>photo-upload.service.spec.ts</code> e
+          <code>npm run verify:photos</code></td>
+      <td>Foto de celular recusada por tamanho, ou enviada com o local onde foi tirada</td>
+    </tr>
+    <tr>
       <td>Célula vazia de <code>Exemp.</code>/<code>Estado</code> não zera a prateleira</td>
       <td><code>csv-import.spec.ts</code> (<em>leaves copies untouched when the
           columns are there but the cells are empty</em>, mais o <code>0</code> e a
