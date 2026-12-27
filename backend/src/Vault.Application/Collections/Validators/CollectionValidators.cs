@@ -26,10 +26,12 @@ public static class CollectionRules
     public const int MaxNameLength = 200;
 
     /// <summary>
-    /// The largest amount the <c>decimal(12, 2)</c> columns hold. Anything above
-    /// it fails inside the database, as a 500 that explains nothing.
+    /// The largest value the <c>decimal(12, 2)</c> column of an item holds.
+    /// Anything above it fails inside the database, as a 500 that explains
+    /// nothing. Not applied to copies: they live in a JSON document without this
+    /// limit, so a rule here would lock collections that already save.
     /// </summary>
-    public const decimal MaxAmount = 9_999_999_999.99m;
+    public const decimal MaxItemValue = 9_999_999_999.99m;
 
     /// <summary>
     /// Whether the keys are distinct <em>to the database</em>, whose collation
@@ -161,7 +163,7 @@ public sealed class ItemDtoValidator : AbstractValidator<ItemDto>
         RuleFor(i => i.Name).NotEmpty().MaximumLength(200);
         RuleFor(i => i.Description).NotNull().MaximumLength(4000);
         RuleFor(i => i.Year).InclusiveBetween(0, 3000);
-        RuleFor(i => i.Value).GreaterThanOrEqualTo(0).LessThanOrEqualTo(CollectionRules.MaxAmount);
+        RuleFor(i => i.Value).GreaterThanOrEqualTo(0).LessThanOrEqualTo(CollectionRules.MaxItemValue);
         RuleFor(i => i.GroupId).MaximumLength(64);
         // A reference, not an id of its own: "" is "no section" and has to pass.
         RuleFor(i => i.SectionId).MaximumLength(64);
@@ -191,9 +193,8 @@ public sealed class ItemDtoValidator : AbstractValidator<ItemDto>
                 .WithMessage(_ => Messages.ConditionInvalid);
             copy.RuleFor(c => c.Status).Must(s => s is "Keep" or "ForTrade" or "ForSale")
                 .WithMessage(_ => Messages.CopyStatusInvalid);
-            copy.RuleFor(c => c.Price).GreaterThanOrEqualTo(0).LessThanOrEqualTo(CollectionRules.MaxAmount);
-            copy.RuleFor(c => c.Value).GreaterThanOrEqualTo(0).LessThanOrEqualTo(CollectionRules.MaxAmount)
-                .When(c => c.Value.HasValue);
+            copy.RuleFor(c => c.Price).GreaterThanOrEqualTo(0);
+            copy.RuleFor(c => c.Value).GreaterThanOrEqualTo(0).When(c => c.Value.HasValue);
             copy.RuleFor(c => c.AcquiredOn).Must(d => d!.Value.Year is >= 1 and <= 3000)
                 .When(c => c.AcquiredOn.HasValue)
                 .WithMessage(_ => Messages.AcquiredOnImplausible);

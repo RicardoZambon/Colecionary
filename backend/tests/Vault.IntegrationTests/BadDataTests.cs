@@ -28,7 +28,7 @@ public class BadDataTests(VaultApiFactory factory)
     private static MemberDto Member(string email) => new("A person", email, "AP", "Viewer");
 
     public static TheoryData<string> Cases =>
-        ["value", "price", "copy value", "groups", "sections", "items", "members"];
+        ["value", "groups", "sections", "items", "members"];
 
     [Theory]
     [MemberData(nameof(Cases))]
@@ -41,11 +41,6 @@ public class BadDataTests(VaultApiFactory factory)
             var (bad, message) = what switch
             {
                 "value" => (created with { Items = [Item("a", value: LargestAmount + 0.01m)] }, (string?)null),
-                "price" => (created with { Items = [Item("a", price: LargestAmount + 0.01m)] }, null),
-                "copy value" => (created with
-                {
-                    Items = [Item("a") with { Copies = [new ItemCopyDto("c1", "Good", 1, LargestAmount + 0.01m)] }],
-                }, null),
                 "groups" => (created with { Groups = [Group("a"), Group("A")] }, nameof(Messages.GroupIdsMustBeUnique)),
                 "sections" => (created with
                 {
@@ -83,11 +78,14 @@ public class BadDataTests(VaultApiFactory factory)
         {
             (await client.PutCollectionAsync(created with
             {
-                Items = [Item("a", LargestAmount, LargestAmount)],
+                // A copy lives in a JSON document, which has no such limit.
+                // Giving it one would lock a collection that saves today.
+                Items = [Item("a", LargestAmount, price: LargestAmount + 1)],
             })).EnsureSuccessStatusCode();
 
-            var saved = (await client.GetCollectionsAsync()).Single(c => c.Id == created.Id);
-            Assert.Equal(LargestAmount, Assert.Single(saved.Items).Value);
+            var saved = Assert.Single((await client.GetCollectionsAsync()).Single(c => c.Id == created.Id).Items);
+            Assert.Equal(LargestAmount, saved.Value);
+            Assert.Equal(LargestAmount + 1, Assert.Single(saved.Copies).Price);
         }
         finally
         {
