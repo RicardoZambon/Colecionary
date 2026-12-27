@@ -902,6 +902,15 @@
   </dl></div>
 </details>
 
+<details class="adr">
+  <summary><span class="id">ADR-88</span> O cache de derivados tem revisão no nome do arquivo</summary>
+  <div class="body"><dl>
+    <dt>Contexto</dt><dd>A derivação ignorava a orientação EXIF, então toda foto tirada com o celular em pé aparecia deitada nos tamanhos <code>thumb</code> e <code>display</code>. Corrigir só o código não bastava: os derivados já gravados em disco seriam servidos deitados para sempre.</dd>
+    <dt>Decisão</dt><dd>O giro é aplicado aos pixels, e o nome do derivado carrega uma revisão (<code>{id}_thumb.v2.webp</code>). Um arquivo sem a revisão atual não é lido; a imagem é derivada de novo na primeira leitura e o arquivo antigo é apagado. Não há migração nem varredura: o original nunca muda, então o cache sempre pode ser refeito.</dd>
+    <dt>Consequência</dt><dd>A primeira leitura de cada foto depois do deploy custa uma derivação. O navegador guarda a versão antiga por até um dia, porque a URL é a mesma. Um ponto focal escolhido sobre a foto deitada continua com os mesmos números e pode precisar de ajuste. Linhas antigas mantêm largura e altura trocadas; hoje nenhuma tela usa esses valores.</dd>
+  </dl></div>
+</details>
+
 <div class="pagenav"></div>
 </main>
 </div>

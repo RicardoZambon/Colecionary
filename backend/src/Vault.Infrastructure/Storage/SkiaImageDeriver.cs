@@ -50,7 +50,17 @@ public sealed class SkiaImageDeriver : IImageDeriver
         using var stream = new SKMemoryStream(data.ToArray());
         using var codec = SKCodec.Create(stream);
         // Null for bytes Skia does not recognise as an image at all.
-        return codec is null ? null : new ImageDimensions(codec.Info.Width, codec.Info.Height);
+        if (codec is null)
+        {
+            return null;
+        }
+
+        // The size the picture is shown at, not the size its pixels are stored
+        // at: a phone held upright stores a landscape frame plus a tag saying
+        // "turn me", and every browser obeys the tag.
+        return IsTurned(codec.EncodedOrigin)
+            ? new ImageDimensions(codec.Info.Height, codec.Info.Width)
+            : new ImageDimensions(codec.Info.Width, codec.Info.Height);
     }
 
     public DerivedImage Derive(ReadOnlyMemory<byte> data, int longestEdge, CancellationToken ct)
@@ -66,9 +76,11 @@ public sealed class SkiaImageDeriver : IImageDeriver
 
         ct.ThrowIfCancellationRequested();
 
-        // Decoding through SKBitmap rather than SKImage: it applies the EXIF
-        // orientation, without which portrait phone photos derive on their side.
-        using var source = SKBitmap.Decode(data.ToArray())
+        using var stream = new SKMemoryStream(data.ToArray());
+        using var codec = SKCodec.Create(stream)
+            ?? throw new InvalidOperationException("Bytes are not a decodable image.");
+        var origin = codec.EncodedOrigin;
+        using var source = SKBitmap.Decode(codec)
             ?? throw new InvalidOperationException("Image could not be decoded.");
 
         var (width, height) = Fit(source.Width, source.Height, longestEdge);
@@ -80,15 +92,59 @@ public sealed class SkiaImageDeriver : IImageDeriver
 
         ct.ThrowIfCancellationRequested();
 
-        using var image = SKImage.FromBitmap(resized);
+        // Turned after the resize, so the copy is of the small picture.
+        using var upright = Upright(resized, origin);
+        using var image = SKImage.FromBitmap(upright);
         using var encoded = image.Encode(SKEncodedImageFormat.Webp, Quality)
             ?? throw new InvalidOperationException("Image could not be encoded as WebP.");
 
         return new DerivedImage(
             encoded.ToArray(),
             DerivedContentType,
-            new ImageDimensions(width, height));
+            new ImageDimensions(upright.Width, upright.Height));
     }
+
+    /// <summary>
+    /// The picture with its EXIF orientation applied to the pixels.
+    /// </summary>
+    /// <remarks>
+    /// Skia decodes the pixels as stored and leaves the turn to the caller, and
+    /// the WebP written here carries no EXIF. Skipping this step loses the turn
+    /// for good: an upright phone photo is then sideways on every card and
+    /// banner, while the original still opens correctly.
+    /// </remarks>
+    private static SKBitmap Upright(SKBitmap stored, SKEncodedOrigin origin)
+    {
+        var (w, h) = IsTurned(origin) ? (stored.Height, stored.Width) : (stored.Width, stored.Height);
+
+        // Maps a stored pixel to where it is shown, in a w×h picture.
+        SKMatrix matrix = origin switch
+        {
+            SKEncodedOrigin.TopRight => new(-1, 0, w, 0, 1, 0, 0, 0, 1),
+            SKEncodedOrigin.BottomRight => new(-1, 0, w, 0, -1, h, 0, 0, 1),
+            SKEncodedOrigin.BottomLeft => new(1, 0, 0, 0, -1, h, 0, 0, 1),
+            SKEncodedOrigin.LeftTop => new(0, 1, 0, 1, 0, 0, 0, 0, 1),
+            SKEncodedOrigin.RightTop => new(0, -1, w, 1, 0, 0, 0, 0, 1),
+            SKEncodedOrigin.RightBottom => new(0, -1, w, -1, 0, h, 0, 0, 1),
+            SKEncodedOrigin.LeftBottom => new(0, 1, 0, -1, 0, h, 0, 0, 1),
+            _ => SKMatrix.Identity,
+        };
+
+        var upright = new SKBitmap(new SKImageInfo(w, h, SKColorType.Rgba8888, SKAlphaType.Premul));
+        using var canvas = new SKCanvas(upright);
+        canvas.Clear(SKColors.Transparent);
+        canvas.SetMatrix(matrix);
+        canvas.DrawBitmap(stored, 0, 0, new SKSamplingOptions(SKFilterMode.Nearest));
+        canvas.Flush();
+        return upright;
+    }
+
+    /// <summary>True for the four orientations that swap width and height.</summary>
+    private static bool IsTurned(SKEncodedOrigin origin) =>
+        origin is SKEncodedOrigin.LeftTop
+            or SKEncodedOrigin.RightTop
+            or SKEncodedOrigin.RightBottom
+            or SKEncodedOrigin.LeftBottom;
 
     /// <summary>
     /// The size that fits inside a <paramref name="longestEdge"/> square,
