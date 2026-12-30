@@ -475,6 +475,16 @@ POST /api/import?confirmed=true&amp;replace=&lt;id&gt;&amp;replaceVersion=&lt;et
 </p>
 
 <p>
+  A mesma regra vale para ids de grupo, ids de item e e-mails de membro. A
+  comparação <strong>ignora maiúsculas</strong>, porque a chave no banco também
+  ignora: <code>a</code> e <code>A</code> são o mesmo id para ele. O valor
+  do item vai até <code>9999999999.99</code>, que é o que a coluna
+  <code>decimal(12, 2)</code> comporta. Preço e valor de um exemplar não têm esse
+  teto, porque moram num documento JSON. Sem essas checagens, o banco recusa e o
+  cliente recebe um 500 que não diz o que corrigir.
+</p>
+
+<p>
   A ordem do array <strong>é</strong> a ordem exibida, como nos itens e ao
   contrário dos grupos. <code>PublicIdRepair</code> reescreve ids de seção na
   importação e reaponta as duas referências a eles: o

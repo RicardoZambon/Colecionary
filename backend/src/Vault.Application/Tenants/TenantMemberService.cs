@@ -1,6 +1,7 @@
 using FluentValidation;
 using Vault.Application.Abstractions;
 using Vault.Application.Collections.Dtos;
+using Vault.Application.Collections.Validators;
 using Vault.Application.Common;
 using Vault.Application.Resources;
 using Vault.Domain.Entities;
@@ -29,6 +30,11 @@ public class TenantMemberService(
         foreach (var member in desired)
         {
             await memberValidator.ValidateAndThrowAsync(member, ct);
+        }
+
+        if (!CollectionRules.AreDistinct(desired.Select(m => m.Email)))
+        {
+            throw new DomainRuleException(Messages.MemberEmailsMustBeUnique);
         }
 
         if (!desired.Any(m => DtoMapper.ParseRole(m.Role) == MemberRole.Owner))
