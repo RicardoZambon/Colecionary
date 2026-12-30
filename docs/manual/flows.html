@@ -1588,6 +1588,58 @@ images/{imageId}.{ext}    <span class="c"># todas as imagens que o tenant possui
   </p>
 </div>
 
+<h2 id="csv-export">17 · Exportar os itens para uma planilha</h2>
+
+<ol class="steps">
+  <li>
+    <em>Exportar</em>, no cabeçalho da coleção, baixa <strong>todos</strong> os
+    itens, com qualquer filtro ligado: um arquivo com metade da coleção pareceria
+    inteiro. É leitura, então um Viewer também tem o botão. Nada vai ao servidor.
+    <span class="where">frontend: features/collection/csv-import/csv-export.ts</span>
+  </li>
+  <li>
+    As colunas são as que a importação já lê, mais <strong><code>ID do
+    item</code></strong>. Por ele a importação acha o item certo mesmo que a linha
+    mude o nome ou o grupo, e separa dois itens de mesmo nome. Cada item atende a
+    uma linha só: uma linha copiada para criar outro item não sobrescreve o
+    primeiro.
+  </li>
+  <li>
+    <strong>Uma célula que ainda diz o que a exportação escreveu não muda
+    nada.</strong> Exportar, importar de volta e escolher <em>Atualizar</em> deixa
+    a coleção idêntica, inclusive o que a planilha não mostra.
+  </li>
+  <li>
+    <strong>Caminhos sem ambiguidade.</strong> Uma barra dentro do nome sai
+    dobrada: <code>AC//DC</code>. Quando o nome sozinho poderia indicar outro
+    grupo, a célula começa com uma barra e é lida como caminho completo, a partir
+    do topo da coleção e com os nomes exatos: <code>/ Prata / Ouro</code>.
+  </li>
+  <li>
+    Exemplares de estados diferentes saem como <code>Perfeito ×2 + Bom</code>. Um
+    campo custom cujo nome parece outra coluna sai como
+    <code>Campo: Estado</code>. A importação lê as duas formas.
+  </li>
+  <li>
+    Um texto que uma planilha executaria como fórmula ganha um apóstrofo na
+    frente, e a importação o tira (<code>guardCell</code> e
+    <code>unguardCell</code>).
+  </li>
+</ol>
+
+<div class="callout warn">
+  <span class="label">O que não está na planilha</span>
+  <p>
+    Fotos, e o que é de cada exemplar: preço pago, data, notas e campos por
+    exemplar. Ao importar de volta na mesma coleção, tudo isso fica como está. Em
+    <em>outra</em> coleção não há de onde tirar. Lá as seções também não voltam,
+    porque a importação nunca as cria, e dois grupos irmãos com o mesmo nome viram
+    um. Para uma cópia completa, use o
+    <a href="#arquivo">arquivo de backup</a>. Acima de 2000 itens, a planilha
+    precisa ser dividida antes de voltar.
+  </p>
+</div>
+
 <div class="pagenav"></div>
 </main>
 </div>

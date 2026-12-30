@@ -966,6 +966,10 @@ export const en = {
   // --- CSV import ----------------------------------------------------------
   // The format is the item table, so the column names are the table's own
   // headings and are not repeated here — `csvImport.format` interpolates them.
+  'csvExport.open': 'Export',
+  'csvExport.openTitle': 'Download every item as a spreadsheet',
+  'csvExport.itemId': 'Item ID',
+  'csvExport.fieldPrefix': 'Field',
   'csvImport.open': 'Import',
   'csvImport.openTitle': 'Import items from a spreadsheet',
   'csvImport.title': 'Import items',

@@ -8,6 +8,7 @@
     [members]="headerMembers()"
     [blank]="blank()"
     (importRequested)="importOpen.set(true)"
+    (exportRequested)="exportCsv()"
   />
 
   <!-- Full width, above the split: it describes the whole page, not the pane

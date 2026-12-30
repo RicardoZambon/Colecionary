@@ -145,9 +145,8 @@ export function parseCsv(text: string, delimiter: CsvDelimiter = DEFAULT_DELIMIT
  * Rows as delimited text, quoting only the cells that need it.
  *
  * Quoting everything would be equally correct and is what most writers do; this
- * one does not, because its only caller is the downloadable template and a
- * template a person is meant to read and extend should look like the example
- * they were shown, not like an escaping exercise.
+ * one does not, because a person reads and extends these files: the template
+ * should look like the example on screen, not like an escaping exercise.
  */
 export function toCsv(
   rows: readonly (readonly string[])[],
@@ -156,8 +155,30 @@ export function toCsv(
   return rows.map(row => row.map(cell => quoteCell(cell, delimiter)).join(delimiter)).join('\r\n');
 }
 
+/**
+ * Where a cell would start a formula: `=`, `+`, `-` or `@`, wide forms included,
+ * at the start of the cell or after something a sheet may split on. The second
+ * half matters because the reader, not the writer, decides what separates cells.
+ */
+const BEFORE_FORMULA = '(?<=(?:^|[,;\\t\\r\\n])[\\s"\']*)';
+const FORMULA = '(?=[=+\\-@＝＋－＠])';
+const UNGUARDED = new RegExp(`${BEFORE_FORMULA}${FORMULA}`, 'g');
+const GUARDED = new RegExp(`${BEFORE_FORMULA}'${FORMULA}`, 'g');
+
+/** Marks with an apostrophe what a spreadsheet would run instead of showing. */
+export function guardCell(cell: string): string {
+  return cell.replace(UNGUARDED, "'");
+}
+
+/** The exact inverse of {@link guardCell}: takes one apostrophe back off. */
+export function unguardCell(cell: string): string {
+  return cell.replace(GUARDED, '');
+}
+
 function quoteCell(cell: string, delimiter: CsvDelimiter): string {
-  return cell.includes(delimiter) || /["\r\n]/.test(cell)
+  // Any separator, not only the one in use: `detectDelimiter` counts the others
+  // too, and a heading full of commas would win the count.
+  return cell.includes(delimiter) || /[";,\t\r\n]/.test(cell)
     ? `"${cell.replace(/"/g, '""')}"`
     : cell;
 }

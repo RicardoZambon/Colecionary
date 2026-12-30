@@ -363,6 +363,19 @@ npm test -- --watch=false</code></pre>
       <td>Foto de celular recusada por tamanho, ou enviada com o local onde foi tirada</td>
     </tr>
     <tr>
+      <td>A planilha exportada volta sem perda e sem mudar nada</td>
+      <td><code>csv-round-trip.spec.ts</code> (coleções geradas a partir de uma
+          semente, com barras, aspas, quebras de linha, acentos e fórmulas)</td>
+      <td>Exportar, corrigir um ano e importar de volta duplica itens, troca grupos
+          ou declara campos onde não existiam</td>
+    </tr>
+    <tr>
+      <td>Nenhuma célula exportada roda como fórmula</td>
+      <td><code>csv-round-trip.spec.ts</code> (<em>cells a spreadsheet would
+          run</em>)</td>
+      <td>Um nome de item vira código na planilha de quem abre o arquivo</td>
+    </tr>
+    <tr>
       <td>Célula vazia de <code>Exemp.</code>/<code>Estado</code> não zera a prateleira</td>
       <td><code>csv-import.spec.ts</code> (<em>leaves copies untouched when the
           columns are there but the cells are empty</em>, mais o <code>0</code> e a

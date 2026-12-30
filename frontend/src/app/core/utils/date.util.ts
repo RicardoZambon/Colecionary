@@ -26,6 +26,12 @@ export function parseIsoDate(iso: string): Date | null {
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
+/** `2026-08-13`, on the reader's own calendar and not in UTC. */
+export function isoDate(date: Date): string {
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
+}
+
 /**
  * `13/08/2026` in pt-BR, `Aug 13, 2026` in en-US. An unparseable value is
  * echoed back rather than swallowed: group fields typed `date` hold free text,

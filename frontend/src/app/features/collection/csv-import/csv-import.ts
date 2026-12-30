@@ -11,12 +11,24 @@ import {
   ItemCopy,
   Section,
 } from '../../../core/models';
-import { detectDelimiter, parseCsv } from '../../../core/utils/csv.util';
+import { detectDelimiter, parseCsv, unguardCell } from '../../../core/utils/csv.util';
 import { newCopy, syncWantedTag } from '../../../core/utils/copies.util';
 import { childrenOf, fieldsFor, groupById, pathOf, subtreeIds } from '../../../core/utils/groups.util';
 import { parseAmount } from '../../../core/utils/money.util';
 import { sectionById, sectionsOf } from '../../../core/utils/sections.util';
 import { withTagAdded } from '../../../core/utils/tags.util';
+import {
+  explicitField,
+  fieldCell,
+  groupCell as spellGroup,
+  isBlank,
+  nameKey,
+  normalize,
+  readPath,
+  readTags,
+  sectionCell,
+  tagsCell,
+} from './csv-format';
 
 /**
  * Reading a spreadsheet into a collection.
@@ -77,7 +89,8 @@ export type ColumnRole =
   | 'condition'
   | 'value'
   | 'tags'
-  | 'description';
+  | 'description'
+  | 'id';
 
 /** A header cell, resolved. `field` carries the name for a custom column. */
 export interface ResolvedColumn {
@@ -181,11 +194,6 @@ const LIMITS = {
   value: 9_999_999_999.99,
 } as const;
 
-const PATH_SEPARATOR = /\s*[/>]\s*/g;
-
-/** Combining marks, stripped after NFD so accents stop mattering. */
-const COMBINING = /[̀-ͯ]/g;
-
 /**
  * Header spellings, per role, already normalised.
  *
@@ -204,6 +212,8 @@ const HEADERS: Record<ColumnRole, readonly string[]> = {
   value: ['valor', 'value'],
   tags: ['tags', 'tag', 'etiquetas', 'etiqueta'],
   description: ['descricao', 'description'],
+  // Two words, so that a custom field somebody called ID stays theirs.
+  id: ['id do item', 'item id'],
 };
 
 /** Condition spellings, per wire value — the labels the badge prints, plus the enum. */
@@ -215,40 +225,6 @@ const CONDITION_WORDS: Record<Condition, readonly string[]> = {
 
 /** Cells that mean "on the wantlist", i.e. no copies at all. */
 const WANTED_WORDS = ['quero', 'wanted', 'wishlist', 'desejo'];
-
-/**
- * Cells that mean "nothing here".
- *
- * The em dash leads because it is what the table prints for an absent value,
- * and the single most likely way for this format to be produced is a copy of
- * that table.
- */
-const BLANK_WORDS = ['—', '–', '-', 'n/a', 'na', 'null'];
-
-/**
- * Case-, accent- and trailing-punctuation-insensitive. `Exemp.` and
- * `exemplares` are the same header; so are `Seção` and `secao`, which is what a
- * file that lost its encoding on the way through a mail client looks like.
- */
-function normalize(raw: string): string {
-  return raw
-    .normalize('NFD')
-    .replace(COMBINING, '')
-    .toLowerCase()
-    .replace(/[.\s]+$/g, '')
-    .trim();
-}
-
-/** Whether a cell is one of the ways this format spells emptiness. */
-function isBlank(raw: string): boolean {
-  const value = normalize(raw);
-  return !value || BLANK_WORDS.includes(value);
-}
-
-/** Names compare the way a person reads them: trimmed, folded, accent-blind. */
-function nameKey(raw: string): string {
-  return normalize(raw).replace(/\s+/g, ' ');
-}
 
 // --- header ----------------------------------------------------------------
 
@@ -263,18 +239,20 @@ function nameKey(raw: string): string {
 export function resolveColumns(header: readonly string[]): ResolvedColumn[] {
   const taken = new Set<string>();
   return header.map((raw, index) => {
+    // `Campo: Estado` is always a custom field, and its name is taken exactly.
+    const named = explicitField(raw);
     const key = normalize(raw);
-    const role = (Object.keys(HEADERS) as ColumnRole[]).find(candidate =>
+    const role = named ? undefined : (Object.keys(HEADERS) as ColumnRole[]).find(candidate =>
       HEADERS[candidate].includes(key),
     );
-    const identity = role ?? `field:${key}`;
+    const identity = role ?? (named ? `exact:${named}` : `field:${key}`);
     if (!key || taken.has(identity)) {
       return { index, header: raw.trim(), role: 'ignored' as const };
     }
     taken.add(identity);
     return role
       ? { index, header: raw.trim(), role }
-      : { index, header: raw.trim(), role: 'field' as const, field: raw.trim() };
+      : { index, header: raw.trim(), role: 'field' as const, field: named ?? raw.trim() };
   });
 }
 
@@ -291,12 +269,26 @@ export function resolveColumns(header: readonly string[]): ResolvedColumn[] {
  */
 interface ConditionCell {
   condition: Condition | null;
+  /** One per copy, when the cell lists several: `Perfeito ×2 + Bom`. */
+  each?: Condition[];
   count: number | null;
   /** False for a word this format has no meaning for — an error, not a guess. */
   known: boolean;
 }
 
 function readCondition(raw: string): ConditionCell {
+  const parts = raw.split('+').map(readOneCondition);
+  if (parts.length === 1) return parts[0];
+  if (parts.some(part => !part.condition)) return { condition: null, count: null, known: false };
+  // Stopped just past the ceiling: the row is refused either way, and a typed
+  // "x9999999" must not build a list of that size first.
+  const each = parts.flatMap(part =>
+    Array<Condition>(Math.min(part.count ?? 1, MAX_COPIES_PER_ROW + 1)).fill(part.condition!),
+  );
+  return { condition: each[0] ?? null, each, count: each.length, known: true };
+}
+
+function readOneCondition(raw: string): ConditionCell {
   const trimmed = raw.trim();
   if (isBlank(trimmed)) return { condition: null, count: null, known: true };
 
@@ -326,14 +318,6 @@ function readCount(raw: string): number | null {
   const parsed = parseAmount(raw);
   if (!Number.isFinite(parsed) || parsed < 0) return null;
   return Math.round(parsed);
-}
-
-/** Tags as a person writes a list of them: commas, semicolons or pipes. */
-function readTags(raw: string): string[] {
-  return raw
-    .split(/[,;|]/)
-    .map(tag => tag.trim())
-    .filter(Boolean);
 }
 
 type Refusal = Omit<CsvImportIssue, 'line'>;
@@ -366,18 +350,6 @@ function badNumber(raw: string, max: number, key: MessageKey): Refusal | null {
 
 // --- destination resolution ------------------------------------------------
 
-/** The segments of a path, as positions, so that neighbours can be rejoined verbatim. */
-function pathSegments(raw: string): { start: number; end: number }[] {
-  const out: { start: number; end: number }[] = [];
-  let start = 0;
-  for (const match of raw.matchAll(PATH_SEPARATOR)) {
-    if (match.index > start) out.push({ start, end: match.index });
-    start = match.index + match[0].length;
-  }
-  if (start < raw.length) out.push({ start, end: raw.length });
-  return out;
-}
-
 interface GroupResolution {
   id: string;
   /** The divider inside {@link id} the cell named, or `''` for none. */
@@ -405,6 +377,10 @@ interface GroupResolution {
  * 4. **A divider of the group the walk reached**, matched on the *last* segment
  *    only — see below.
  * 5. **Anything else** — created as a direct child of the scope.
+ *
+ * A cell that starts with a slash skips all of this: it is a full path from the
+ * top of the collection. The export writes one where a name alone could mean
+ * two groups.
  *
  * ## Why the last segment may be a section
  *
@@ -441,14 +417,19 @@ function resolveDestination(
   create: (name: string, parentId: string | null) => GroupNode,
 ): GroupResolution {
   const text = raw.trim();
-  const parts = pathSegments(text);
+  const { segments: parts, exact } = readPath(text);
   if (!parts.length) return { id: scopeId, sectionId: '', created: false };
+
+  if (exact) return walkExactly(groups, parts.map(part => part.name), create);
 
   // The whole cell as one name, before reading it as a path: a group really can
   // be called `AC/DC`, and splitting that built AC > DC beside it and filled it
   // with second copies of the items.
   {
-    const key = nameKey(parts.length === 1 ? text.slice(parts[0].start, parts[0].end) : text);
+    const typed = nameKey(text);
+    // `AC//DC` spells the group AC/DC, unless one really has the double slash.
+    const spelled = parts.length === 1 ? nameKey(parts[0].name) : typed;
+    const key = groups.some(g => nameKey(g.name) === typed) ? typed : spelled;
 
     // The open group answers to its own name, and wins outright.
     //
@@ -487,8 +468,11 @@ function resolveDestination(
     const children = childrenOf(groups, parentId);
     let taken = 0;
     for (let last = parts.length - 1; last >= index && !taken; last--) {
-      const key = nameKey(text.slice(parts[index].start, parts[last].end));
-      const existing = children.find(g => nameKey(g.name) === key);
+      const typed = nameKey(text.slice(parts[index].start, parts[last].end));
+      const spelled = last === index ? nameKey(parts[index].name) : typed;
+      const existing =
+        children.find(g => nameKey(g.name) === typed) ??
+        children.find(g => nameKey(g.name) === spelled);
       if (existing) {
         parentId = existing.id;
         taken = last - index + 1;
@@ -511,11 +495,31 @@ function resolveDestination(
     );
     if (divider) return { id: parentId ?? '', sectionId: divider, created };
 
-    const node = create(text.slice(parts[index].start, parts[index].end), parentId);
+    const node = create(parts[index].name, parentId);
     groups.push(node);
     parentId = node.id;
     created = true;
     index++;
+  }
+  return { id: parentId ?? '', sectionId: '', created };
+}
+
+/** A full path from the top: every name as it is written, or a new group. */
+function walkExactly(
+  groups: GroupNode[],
+  names: readonly string[],
+  create: (name: string, parentId: string | null) => GroupNode,
+): GroupResolution {
+  let parentId: string | null = null;
+  let created = false;
+  for (const name of names) {
+    let node: GroupNode | undefined = childrenOf(groups, parentId).find(g => g.name.trim() === name);
+    if (!node) {
+      node = create(name, parentId);
+      groups.push(node);
+      created = true;
+    }
+    parentId = node.id;
   }
   return { id: parentId ?? '', sectionId: '', created };
 }
@@ -553,12 +557,14 @@ function pathLabel(groups: readonly GroupNode[], id: string, rootLabel: string):
 function reconcileCopies(
   existing: readonly ItemCopy[],
   count: number,
-  condition: Condition | null,
+  { condition, each }: ConditionCell,
 ): ItemCopy[] {
   const copies: ItemCopy[] = [];
   for (let i = 0; i < count; i++) {
     const base = existing[i] ?? newCopy();
-    copies.push(condition ? { ...base, condition } : { ...base });
+    // A list speaks only for the copies it names.
+    const stated = each ? each[i] : condition;
+    copies.push(stated ? { ...base, condition: stated } : { ...base });
   }
   return copies;
 }
@@ -642,7 +648,10 @@ export function planCsvImport(
   const records = parseCsv(text, detectDelimiter(text));
   if (!records.length) return EMPTY_PLAN;
 
-  const [header, ...body] = records;
+  const [header, ...body] = records.map(record => ({
+    ...record,
+    cells: record.cells.map(unguardCell),
+  }));
   const columns = resolveColumns(header.cells);
 
   const by = (role: ColumnRole) => columns.find(column => column.role === role);
@@ -675,6 +684,7 @@ export function planCsvImport(
   const sectionColumn = by('section');
   const tagsColumn = by('tags');
   const descriptionColumn = by('description');
+  const idColumn = by('id');
   // A column naming a field somebody declared *per copy* is refused rather than
   // imported. The item table has one row per item, so it carries one value where
   // that field has one per exemplar — and the name is the field's identity, so
@@ -694,14 +704,44 @@ export function planCsvImport(
     column => !copyScopedNames.has(column.field!) && !overlongColumns.includes(column),
   );
 
-  // Name → the item that answers to it, per group, so a duplicate is one lookup
+  // Name → the items that answer to it, per group, so a duplicate is one lookup
   // rather than a scan per row. Rows planned in this run join it, so a file
   // listing the same figure twice treats the second as a duplicate of the
   // first exactly as it would of a stored one.
-  const byName = new Map<string, Item>();
-  for (const item of collection.items) {
-    byName.set(`${item.groupId} ${nameKey(item.name)}`, item);
-  }
+  const byName = new Map<string, Item[]>();
+  const nameSlot = (item: Item) => `${item.groupId} ${nameKey(item.name)}`;
+  const remember = (item: Item) => {
+    const slot = byName.get(nameSlot(item));
+    if (slot) slot.push(item);
+    else byName.set(nameSlot(item), [item]);
+  };
+  collection.items.forEach(remember);
+
+  // A file this app exported says which item each row is. That beats the name:
+  // it lets a row rename or move its item, and keeps two items with one name
+  // apart. Each item answers to one row only, so a row that somebody copied to
+  // start a new item does not overwrite the first.
+  const byId = new Map(collection.items.map(item => [item.id, item]));
+  const claimedBy = new Map<string, string>();
+  const idCell = (cells: readonly string[]) =>
+    idColumn ? (cells[idColumn.index] ?? '').trim() : '';
+  const idsInFile = new Set(body.map(record => idCell(record.cells)));
+
+  const findExisting = (id: string, groupId: string, name: string): Item | undefined => {
+    const sameName = byName.get(`${groupId} ${nameKey(name)}`) ?? [];
+    if (!id) return sameName[sameName.length - 1];
+    return sameName.find(item =>
+      claimedBy.has(item.id) ? claimedBy.get(item.id) === id : !idsInFile.has(item.id),
+    );
+  };
+
+  // The same helper the export writes the cell with. Kept per group, because a
+  // large file asks for the same few groups thousands of times.
+  const spellings = new Map<string, string>();
+  const spellingOf = (groupId: string) => {
+    if (!spellings.has(groupId)) spellings.set(groupId, spellGroup(collection.groups, groupId));
+    return spellings.get(groupId)!;
+  };
 
   /** A divider's own name, for the preview. Empty for none and for a dangling id. */
   const sectionLabel = (id: string) => sectionById([...collection.sections], id)?.name ?? '';
@@ -725,6 +765,8 @@ export function planCsvImport(
   }
   const rows: PlannedRow[] = [];
   const fieldValues = new Map<string, string[]>();
+  /** Per destination, the custom columns that really brought it a value. */
+  const filledFields = new Map<string, Set<string>>();
   const thisYear = new Date().getFullYear();
 
   for (const record of body) {
@@ -744,7 +786,7 @@ export function planCsvImport(
     const groupText = cell(groupColumn).trim();
     const refused =
       tooLong(nameColumn, [name], LIMITS.name) ??
-      tooLong(groupColumn, pathSegments(groupText).map(s => groupText.slice(s.start, s.end)), LIMITS.name) ??
+      tooLong(groupColumn, readPath(groupText).segments.map(s => s.name), LIMITS.name) ??
       tooLong(descriptionColumn, [cell(descriptionColumn).trim()], LIMITS.description) ??
       tooLong(tagsColumn, readTags(cell(tagsColumn)), LIMITS.tag) ??
       fieldColumns
@@ -757,21 +799,29 @@ export function planCsvImport(
       continue;
     }
 
+    const rowId = idCell(record.cells);
+    const known = claimedBy.has(rowId) ? undefined : byId.get(rowId);
+
+    // A cell that still says what the export wrote is not asking for a move,
+    // even where that spelling could also be read some other way.
+    const stays = known && (!groupColumn || groupText === spellingOf(known.groupId));
     const groupCell = cell(groupColumn);
-    const resolved = resolveDestination(
-      groups,
-      collection.sections,
-      options.scopeId,
-      groupCell,
-      (label, parentId) => ({
-        id: newGroupId(),
-        name: label,
-        parentId,
-        fields: [],
-        sort: null,
-        target: null,
-      }),
-    );
+    const resolved: GroupResolution = stays
+      ? { id: known.groupId, sectionId: '', created: false }
+      : resolveDestination(
+          groups,
+          collection.sections,
+          options.scopeId,
+          groupCell,
+          (label, parentId) => ({
+            id: newGroupId(),
+            name: label,
+            parentId,
+            fields: [],
+            sort: null,
+            target: null,
+          }),
+        );
     if (resolved.error) {
       issues.push({ line: record.line, key: resolved.error, params: { name: groupCell.trim() } });
       continue;
@@ -798,8 +848,8 @@ export function planCsvImport(
       continue;
     }
 
-    const key = `${groupId} ${nameKey(name)}`;
-    const existing = byName.get(key);
+    const existing = known ?? findExisting(rowId, groupId, name);
+    if (existing && rowId) claimedBy.set(existing.id, rowId);
     if (existing && options.duplicates === 'skip') {
       rows.push({
         line: record.line,
@@ -843,7 +893,7 @@ export function planCsvImport(
     if (valueColumn) {
       item.value = parseAmount(cell(valueColumn));
     }
-    if (descriptionColumn) {
+    if (descriptionColumn && cell(descriptionColumn).trim() !== base.description.trim()) {
       item.description = cell(descriptionColumn).trim();
     }
 
@@ -868,14 +918,18 @@ export function planCsvImport(
       continue;
     }
     if (stated !== null) {
-      item.copies = reconcileCopies(base.copies, stated, condition.condition);
+      item.copies = reconcileCopies(base.copies, stated, condition);
     }
 
     // The `Seção` column is the explicit spelling and wins wherever it names a
     // divider that exists. Otherwise the one the `Grupo` path ended on applies:
     // it is the same destination said a different way, and the preview drew it.
+    const sameSection =
+      stays && sectionColumn && cell(sectionColumn).trim() === sectionCell(collection, known);
     const named = sectionColumn ? matchSection(collection.sections, groupId, cell(sectionColumn)) : '';
-    if (named) {
+    if (sameSection) {
+      item.sectionId = known.sectionId;
+    } else if (named) {
       item.sectionId = named;
     } else if (resolved.sectionId) {
       item.sectionId = resolved.sectionId;
@@ -889,7 +943,7 @@ export function planCsvImport(
       item.sectionId = '';
     }
 
-    if (tagsColumn) {
+    if (tagsColumn && !(known && cell(tagsColumn).trim() === tagsCell(known).trim())) {
       // Through the shared rules, not re-implemented: two ideas of what a tag
       // is eventually disagree about duplicates, casing and the reserved one.
       let tags: readonly string[] = item.tags;
@@ -901,7 +955,13 @@ export function planCsvImport(
       const incoming = new Map<string, string>();
       for (const column of fieldColumns) {
         const value = cell(column);
+        // Unchanged since the export: nothing to write, and nothing to declare.
+        if (known && value.trim() === fieldCell(collection, known, column.field!)) continue;
         incoming.set(column.field!, value);
+        if (value.trim() || !idColumn) {
+          const filled = filledFields.get(groupId) ?? new Set<string>();
+          filledFields.set(groupId, filled.add(column.field!));
+        }
         const bucket = fieldValues.get(column.field!) ?? [];
         bucket.push(value);
         fieldValues.set(column.field!, bucket);
@@ -910,7 +970,13 @@ export function planCsvImport(
     }
 
     const planned = syncWantedTag(item);
-    byName.set(key, planned);
+    if (existing) {
+      const slot = byName.get(nameSlot(existing));
+      slot?.splice(slot.indexOf(existing), 1);
+    } else if (rowId) {
+      claimedBy.set(planned.id, rowId);
+    }
+    remember(planned);
     rows.push({
       line: record.line,
       outcome: existing ? 'update' : 'create',
@@ -937,7 +1003,14 @@ export function planCsvImport(
     rows,
     issues,
     newGroups,
-    newFields: planFields(collection.fields, groups, rows, fieldColumns, fieldValues, options.scopeId),
+    newFields: planFields(
+      collection.fields,
+      groups,
+      filledFields,
+      fieldColumns,
+      fieldValues,
+      options.scopeId,
+    ),
     created: rows.filter(row => row.outcome === 'create').length,
     updated: rows.filter(row => row.outcome === 'update').length,
     skipped: rows.filter(row => row.outcome === 'skip').length,
@@ -985,28 +1058,36 @@ function matchSection(sections: readonly Section[], groupId: string, raw: string
 function planFields(
   collectionFields: readonly GroupField[],
   groups: readonly GroupNode[],
-  rows: readonly PlannedRow[],
+  filled: ReadonlyMap<string, ReadonlySet<string>>,
   fieldColumns: readonly ResolvedColumn[],
   values: ReadonlyMap<string, string[]>,
   scopeId: string,
 ): { groupId: string; field: GroupField }[] {
   if (!fieldColumns.length) return [];
 
-  const targets = scopeId
-    ? [scopeId]
-    : [
-        ...new Set(rows.filter(row => row.outcome !== 'skip').map(row => row.item.groupId)),
-      ].filter(Boolean);
+  const targets = scopeId ? [scopeId] : [...filled.keys()].filter(Boolean);
 
   const tree = [...groups];
+  const declaredFor = (groupId: string) =>
+    new Set(fieldsFor({ fields: [...collectionFields], groups: tree }, groupId).map(f => f.name));
+
+  // Only what some row needs. A file with every group in it has a column for
+  // every field, and most cells of it are empty because the field is not theirs.
+  const needed = new Map<string, Set<string>>();
+  for (const [groupId, names] of filled) {
+    const target = scopeId || groupId;
+    const declared = declaredFor(groupId);
+    const missing = needed.get(target) ?? new Set<string>();
+    for (const name of names) if (!declared.has(name)) missing.add(name);
+    needed.set(target, missing);
+  }
+
   const out: { groupId: string; field: GroupField }[] = [];
   for (const groupId of targets) {
-    const declared = new Set(
-      fieldsFor({ fields: [...collectionFields], groups: tree }, groupId).map(f => f.name),
-    );
+    const declared = declaredFor(groupId);
     for (const column of fieldColumns) {
       const name = column.field!;
-      if (declared.has(name)) continue;
+      if (declared.has(name) || !needed.get(groupId)?.has(name)) continue;
       declared.add(name);
       // Item scope: the file is the item table, and a column of it describes
       // the item. A copy-scoped column never reaches here — it was refused at
