@@ -3,12 +3,20 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { MAX_UPLOAD_BYTES, PhotoUploadService } from './photo-upload.service';
+import { PhotoPreparer } from '../api/photo-preparer';
+import { PhotoUploadService } from './photo-upload.service';
 import { environment } from '../../../environments/environment';
 
-function setup() {
+const asPicked = (file: File) => Promise.resolve(file);
+
+function setup(prepare: (file: File) => Promise<File> = asPicked) {
   TestBed.configureTestingModule({
-    providers: [provideHttpClient(), provideHttpClientTesting()],
+    providers: [
+      provideHttpClient(),
+      provideHttpClientTesting(),
+      // jsdom has no canvas; photo.util.spec.ts covers what the real one does.
+      { provide: PhotoPreparer, useValue: { prepare } },
+    ],
   });
   return {
     uploads: TestBed.inject(PhotoUploadService),
@@ -65,13 +73,30 @@ describe('PhotoUploadService', () => {
     expect(uploads.failures()).toHaveLength(1);
   });
 
-  it('rejects a file over the server limit before sending it', async () => {
-    const { uploads, http } = setup();
-    const huge = image('huge.png', MAX_UPLOAD_BYTES + 1);
+  it('sends the prepared photo, never the picked file', async () => {
+    const prepared = image('small.jpg');
+    const { uploads, http } = setup(() => Promise.resolve(prepared));
+    const pending = uploads.add([image('straight-from-the-phone.jpg')], 8);
 
-    await expect(uploads.add([huge], 8)).resolves.toEqual([]);
-    // Sending it only to be refused would waste the whole upload.
-    http.expectNone(uploadUrl);
+    await tick();
+    const request = http.expectOne(uploadUrl);
+    expect(((request.request.body as FormData).get('file') as File).name).toBe('small.jpg');
+    request.flush({ id: 'a' });
+    await pending;
+  });
+
+  it('says why a photo cannot be prepared, and carries on', async () => {
+    const { uploads, http } = setup(file =>
+      file.name === 'bad.heic' ? Promise.reject(new Error('cannot open')) : asPicked(file),
+    );
+    const bad = new File([new Uint8Array(3)], 'bad.heic', { type: '' });
+    const pending = uploads.add([bad, image('good.png')], 8);
+
+    await tick();
+    http.expectOne(uploadUrl).flush({ id: 'good' });
+
+    await expect(pending).resolves.toEqual(['good']);
+    expect(uploads.failures().map(f => [f.name, f.error])).toEqual([['bad.heic', 'cannot open']]);
   });
 
   it('stops at the remaining slots and says so', async () => {

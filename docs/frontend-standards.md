@@ -507,7 +507,9 @@ style the same raw element the same way, that's the signal to promote it here.
   is the same principle as `canEdit`: do not offer what the server would refuse.
 - **Images** go through `ImagesApi` (`core/api/images-api.ts`): authenticated
   multipart upload returning an id; reads are plain `<img>`-compatible URLs
-  (`/api/images/{id}`). `ui-image-slot` is presentational — it renders `src`
+  (`/api/images/{id}`). Both upload methods send what `PhotoPreparer` makes of
+  the file (`core/utils/photo.util.ts`), never the file itself. Specs that upload
+  replace `PhotoPreparer`, because jsdom has no canvas. `ui-image-slot` is presentational — it renders `src`
   and emits the picked file; pages own upload + persistence (photo ids travel
   on the item/collection DTOs).
 - **Framing is a focal point, never a crop.** Every surface renders images with
@@ -960,6 +962,9 @@ fails if anyone reorders it.
   pt-BR and a dark theme, because both are where this app breaks first. It is
   not an end-to-end suite; **add to it whenever you find a defect the unit suite
   could not have caught.**
+- **`npm run verify:photos`** (`frontend/e2e/verify-photos.mjs`) checks photo
+  preparation in a real browser: upright pixels, no hidden data, size under the
+  limit. It needs no server. Set `PW_CHANNEL=msedge` to use an installed browser.
 - **The palette is arithmetic.** `src/styles/themes.spec.ts` parses the shipped
   `_themes.scss` and holds `--muted-strong`, `--accent-strong`,
   `--accent2-strong`, `--text2` and `--text` to 4.5:1 against `--bg`, `--panel`
