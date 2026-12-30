@@ -256,7 +256,7 @@ npm test -- --watch=false</code></pre>
       <td>Um vault gravado <strong>antes</strong> dos campos por exemplar continua
           legível — e a ordem das cópias sobrevive à reescrita</td>
       <td><span class="tag danger">crítico</span>
-          <code>LegacyRowCompatibilityTests</code></td>
+          <code>LegacyRowCompatibilityTests</code> (também cobre os ids de grupo reparados e que toda coleção de demonstração e todo checklist do Store pode ser salvo sem mudança)</td>
       <td>Exatamente o 500 que já aconteceu, duas vezes. Uma coleção owned
           <em>aninhada</em> cuja chave falta não vira lista vazia: o EF atribui
           null. O teste migra um passo para trás — que é como se produz a forma

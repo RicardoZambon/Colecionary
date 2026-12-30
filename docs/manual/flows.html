@@ -1124,6 +1124,12 @@
     <em>é</em> o conjunto declarado.
   </li>
   <li>
+    O listing só conhece os grupos <strong>pelo nome</strong>, e nome não é id.
+    Um nome com espaço ou acento recebe um id gerado
+    (<code>PublicIdRepair.Usable</code>). Usar o nome como id criava uma coleção
+    que abria normalmente e recusava toda edição.
+  </li>
+  <li>
     A resposta traz <code>ETag</code>, então o cliente já sai sincronizado e a
     primeira edição não é recusada.
   </li>
