@@ -48,15 +48,12 @@ public static class PublicIdRepair
             Groups = [.. source.Groups.Select(group => group with
             {
                 Id = groupIds[group.Id],
-                // A parent that no longer exists is a dangling reference this
-                // model tolerates — but only while it is *shaped* like an id.
-                // One that is both dangling and malformed would fail validation,
-                // so the group falls back to the root it already renders at.
+                // The validator refuses a parent that is not in the collection,
+                // so a group whose parent is missing moves to the root. The
+                // alternative is losing the whole backup over one group.
                 ParentId = group.ParentId is null
                     ? null
-                    : groupIds.TryGetValue(group.ParentId, out var parent)
-                        ? parent
-                        : IdRules.PublicId().IsMatch(group.ParentId) ? group.ParentId : null,
+                    : groupIds.GetValueOrDefault(group.ParentId),
             })],
             Sections = [.. source.Sections.Select(section => section with
             {

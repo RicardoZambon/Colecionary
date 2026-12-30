@@ -415,6 +415,14 @@ POST /api/import?confirmed=true&amp;replace=&lt;id&gt;&amp;replaceVersion=&lt;et
 </p>
 
 <p>
+  Cada coleção viva é pareada <strong>no máximo uma vez</strong>. Entre
+  homônimas, ganha a que tem o mesmo id do arquivo: foi dela que o backup saiu. O
+  que sobra entra como coleção nova. Sem essa regra, duas coleções de mesmo nome
+  no arquivo caíam sobre a mesma coleção viva, e a segunda apagava os itens da
+  primeira.
+</p>
+
+<p>
   O segundo upload é intencional. Estacionar o primeiro no servidor entre as duas
   requisições economizaria os bytes e custaria um stash com tempo de vida,
   expiração e rotina de limpeza; um retry sem estado não tem nada disso, e um

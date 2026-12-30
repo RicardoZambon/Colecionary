@@ -142,19 +142,19 @@ public class ArchiveTests
             groups: [Group("g1", "Orphan", "a parent that left")],
             items: []));
 
-        // A dangling parent is tolerated by this model, but a malformed one
-        // would fail validation and take the whole restore down with it.
         Assert.Null(repaired.Groups[0].ParentId);
     }
 
     [Fact]
-    public void IdRepair_KeepsADanglingParentThatIsAtLeastWellFormed()
+    public void IdRepair_RootsAGroupWhoseParentIsMissing()
     {
         var repaired = PublicIdRepair.Apply(Collection(
             groups: [Group("g1", "Orphan", "g-deleted")],
             items: []));
 
-        Assert.Equal("g-deleted", repaired.Groups[0].ParentId);
+        // The validator refuses a parent that is not in the collection, so
+        // keeping the reference would lose the whole backup over one group.
+        Assert.Null(repaired.Groups[0].ParentId);
     }
 
 
