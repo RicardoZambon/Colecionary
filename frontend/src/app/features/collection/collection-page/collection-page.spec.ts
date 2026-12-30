@@ -677,6 +677,72 @@ describe('CollectionPage — a condition and "wanted" cannot both be on', () => 
  *  that for a test's convenience would be the wrong trade. */
 const HELD_VERSION = '"1"';
 
+describe('CollectionPage — a reorder followed by another collection', () => {
+  // The router reuses this component when only the id changes, so the page is
+  // already showing the second collection when the debounce fires.
+  async function twoCollections() {
+    const api = new FakeVaultApi();
+    const manual = {
+      groups: [group('espanha', { sort: { by: 'manual', direction: 'asc' as const } })],
+      sections: [],
+    };
+    api.collections = [
+      collection({ ...manual, items: [item('a', 'espanha'), item('b', 'espanha')] }),
+      collection({ ...manual, id: 'c2', items: [item('x', 'espanha'), item('y', 'espanha')] }),
+    ];
+    const written: [string, string[]][] = [];
+    api.updateCollection = (next: Collection) => {
+      written.push([next.id, next.items.map(i => i.id)]);
+      return of({ version: HELD_VERSION, collection: next });
+    };
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        { provide: VaultApi, useValue: api },
+      ],
+    });
+    TestBed.inject(I18nService).apply('en');
+    await TestBed.inject(VaultStore).load();
+    const fixture = TestBed.createComponent(CollectionPage);
+    fixture.componentRef.setInput('collectionId', 'c1');
+    fixture.componentRef.setInput('g', 'espanha');
+    fixture.detectChanges();
+    const page = fixture.componentInstance as unknown as { moveItem(from: number, to: number): void };
+    return { fixture, page, written };
+  }
+
+  it('still saves the order of the collection that was left', async () => {
+    vi.useFakeTimers();
+    try {
+      const { fixture, page, written } = await twoCollections();
+      page.moveItem(0, 1);
+      fixture.componentRef.setInput('collectionId', 'c2');
+      fixture.detectChanges();
+      await vi.advanceTimersByTimeAsync(500);
+      expect(written).toEqual([['c1', ['b', 'a']]]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('saves both when the second collection is reordered at once', async () => {
+    vi.useFakeTimers();
+    try {
+      const { fixture, page, written } = await twoCollections();
+      page.moveItem(0, 1);
+      fixture.componentRef.setInput('collectionId', 'c2');
+      fixture.detectChanges();
+      page.moveItem(0, 1);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(written).toEqual([['c1', ['b', 'a']], ['c2', ['y', 'x']]]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('CollectionPage — a reorder while a write is in flight', () => {
   it('keeps the second move and writes it once the first save finishes', async () => {
     vi.useFakeTimers();
