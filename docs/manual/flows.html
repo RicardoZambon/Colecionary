@@ -1449,6 +1449,11 @@ images/{imageId}.{ext}    <span class="c"># todas as imagens que o tenant possui
     regra: um descendente homônimo do ancestral não é endereçável por nome
     simples de dentro dele; importe do nível de cima, onde o caminho separa os
     dois.
+    <strong>Uma barra pode fazer parte do nome.</strong> A célula inteira é
+    comparada primeiro, e a caminhada tenta sempre o nome mais longo: em
+    <code>Rock / AC/DC / Live</code> há três níveis, não quatro. Sem isso, o grupo
+    <code>AC/DC</code> ganhava um gêmeo <code>AC</code> com um <code>DC</code>
+    dentro, cheio de itens repetidos.
   </li>
   <li>
     <strong>O último nível do caminho pode ser uma seção.</strong> Antes de criar
@@ -1477,6 +1482,10 @@ images/{imageId}.{ext}    <span class="c"># todas as imagens que o tenant possui
     Uma issue carrega uma <strong>chave</strong> de mensagem, nunca a frase: o
     util não tem injector, e um util que devolvesse português seria uma segunda
     cópia do catálogo, divergindo em silêncio.
+    Os <strong>limites do servidor</strong> são conferidos aqui também (tamanho
+    dos textos, ano, valor, exemplares). A importação é um PUT só: uma linha fora
+    do limite passava pela prévia e depois derrubava o arquivo inteiro. Um ano ou
+    valor em palavras também vira issue; antes, “a combinar” gravava zero.
   </li>
   <li>
     <strong>Duplicados são uma escolha, e o padrão é não escrever.</strong> Um
@@ -1558,7 +1567,7 @@ images/{imageId}.{ext}    <span class="c"># todas as imagens que o tenant possui
   <p>
     Limites deliberados: <strong>2000 linhas</strong> por importação (acima disso
     um PUT de documento inteiro deixa de ser uma unidade de trabalho razoável) e
-    <strong>99 exemplares</strong> por linha (um erro de digitação vira objetos
+    <strong>50 exemplares</strong> por linha, o mesmo teto do servidor (um erro de digitação vira objetos
     físicos que a coleção afirma ter). Seções são <em>casadas</em>, nunca criadas:
     a identidade de uma seção é a posição dela no array, e um arquivo não tem como
     dizer onde uma nova entraria. E <strong>campos por exemplar não passam por

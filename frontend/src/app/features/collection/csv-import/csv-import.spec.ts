@@ -632,6 +632,91 @@ describe('planCsvImport — limits and edges', () => {
   });
 });
 
+describe('planCsvImport — a group whose name contains a slash', () => {
+  const acdc = collection({
+    groups: [group('rock', 'Rock'), group('g1', 'AC/DC', 'rock'), group('live', 'Live', 'g1')],
+    items: [item('i1', 'Back in Black', 'g1')],
+  });
+
+  it('is found by its own name instead of read as a path', () => {
+    const result = plan('Nome;Grupo\nBack in Black;AC/DC\nPowerage;AC/DC', acdc);
+    expect(result.newGroups).toEqual([]);
+    expect(result.skipped).toBe(1);
+    expect(result.rows[1].item.groupId).toBe('g1');
+  });
+
+  it('answers to its own name while it is the open group', () => {
+    const result = plan('Nome;Grupo\nPowerage;AC/DC', acdc, { scopeId: 'g1' });
+    expect(result.newGroups).toEqual([]);
+    expect(result.rows[0].item.groupId).toBe('g1');
+  });
+
+  it('is found as one level of a longer path', () => {
+    const result = plan('Nome;Grupo\nPowerage;Rock / AC/DC\nIf You Want Blood;Rock / AC/DC / Live', acdc);
+    expect(result.newGroups).toEqual([]);
+    expect(result.rows.map(row => row.item.groupId)).toEqual(['g1', 'live']);
+  });
+
+  it('works for a divider too', () => {
+    const result = plan(
+      'Nome;Grupo\nPowerage;Rock / Anos 80/90',
+      collection({
+        groups: [group('rock', 'Rock')],
+        sections: [{ id: 's1', groupId: 'rock', name: 'Anos 80/90', target: null }],
+      }),
+    );
+    expect(result.newGroups).toEqual([]);
+    expect(result.rows[0].item).toMatchObject({ groupId: 'rock', sectionId: 's1' });
+  });
+});
+
+describe('planCsvImport — what the server would refuse', () => {
+  // One such row used to pass the preview and then fail the whole file.
+  const long = (n: number) => 'x'.repeat(n);
+  const cases: [string, string][] = [
+    ['a name that is too long', `Nome\n${long(201)}\nBoa`],
+    ['a description that is too long', `Nome;Descrição\nRuim;${long(4001)}\nBoa;ok`],
+    ['a tag that is too long', `Nome;Tags\nRuim;${long(51)}\nBoa;ok`],
+    ['a custom value that is too long', `Nome;Origem\nRuim;${long(1001)}\nBoa;ok`],
+    ['a group name that is too long', `Nome;Grupo\nRuim;${long(201)}\nBoa;Ouro`],
+    ['a year past the limit', 'Nome;Ano\nRuim;19992001\nBoa;1999'],
+    ['a span of years', 'Nome;Ano\nRuim;1999-2001\nBoa;1999'],
+    ['a year in words', 'Nome;Ano\nRuim;desconhecido\nBoa;1999'],
+    ['a value past the limit', 'Nome;Valor\nRuim;99999999999\nBoa;10'],
+    ['a negative value', 'Nome;Valor\nRuim;-5\nBoa;10'],
+    ['a value in words', 'Nome;Valor\nRuim;a combinar\nBoa;10'],
+    ['51 copies', 'Nome;Exemp.\nRuim;51\nBoa;50'],
+  ];
+
+  for (const [what, text] of cases) {
+    it(`leaves out ${what}, names its line and keeps the rest`, () => {
+      const result = plan(text);
+      expect(result.rows.map(row => row.item.name)).toEqual(['Boa']);
+      expect(result.issues.map(issue => issue.line)).toEqual([2]);
+      expect(result.newGroups.map(node => node.name)).toEqual(text.includes('Ouro') ? ['Ouro'] : []);
+    });
+  }
+
+  it('leaves out a column whose heading is too long, and keeps the rows', () => {
+    const result = plan(`Nome;${long(101)}\nBoa;1`);
+    expect(result.issues.map(issue => issue.line)).toEqual([1]);
+    expect(result.rows[0].item.custom).toEqual([]);
+    expect(result.newFields).toEqual([]);
+  });
+
+  it('still clears a value with a blank or a dash', () => {
+    const before = collection({ items: [item('i1', 'A', '', { value: 9 }), item('i2', 'B', '', { value: 9 })] });
+    const result = plan('Nome;Valor\nA;\nB;—', before, { duplicates: 'update' });
+    expect(result.rows.map(row => row.item.value)).toEqual([0, 0]);
+  });
+
+  it('reads a dash in the group column as no group', () => {
+    const result = plan('Nome;Grupo\nSeiya;—');
+    expect(result.newGroups).toEqual([]);
+    expect(result.rows[0].item.groupId).toBe('');
+  });
+});
+
 describe('applyCsvImport', () => {
   it('leaves manual order alone: updates in place, creations at the end', () => {
     const before = collection({
