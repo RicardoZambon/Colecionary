@@ -908,6 +908,16 @@
     <dt>Contexto</dt><dd>A derivação ignorava a orientação EXIF, então toda foto tirada com o celular em pé aparecia deitada nos tamanhos <code>thumb</code> e <code>display</code>. Corrigir só o código não bastava: os derivados já gravados em disco seriam servidos deitados para sempre.</dd>
     <dt>Decisão</dt><dd>O giro é aplicado aos pixels, e o nome do derivado carrega uma revisão (<code>{id}_thumb.v2.webp</code>). Um arquivo sem a revisão atual não é lido; a imagem é derivada de novo na primeira leitura e o arquivo antigo é apagado. Não há migração nem varredura: o original nunca muda, então o cache sempre pode ser refeito.</dd>
     <dt>Consequência</dt><dd>A primeira leitura de cada foto depois do deploy custa uma derivação. O navegador guarda a versão antiga por até um dia, porque a URL é a mesma. Um ponto focal escolhido sobre a foto deitada continua com os mesmos números e pode precisar de ajuste. Linhas antigas mantêm largura e altura trocadas; hoje nenhuma tela usa esses valores.</dd>
+    </dl></div>
+  </details>
+
+  <details class="adr">
+  <summary><span class="id">ADR-89</span> O papel vem do banco a cada requisição, não do token</summary>
+  <div class="body"><dl>
+    <dt>Contexto</dt><dd>O token carrega o papel e vale 8 horas. Uma mudança na lista de membros só passava a valer no login seguinte.</dd>
+    <dt>Decisão</dt><dd>Ao validar o token, a API lê o papel atual do usuário e o põe no lugar do que veio no token. Quem não está mais na conta recebe <code>401</code>. A consulta ignora o filtro de tenant, porque nesse ponto ainda não há tenant corrente; ela casa os dois ids que vêm do token assinado.</dd>
+    <dt>Consequência</dt><dd>Cada requisição autenticada custa uma busca por chave primária. Encurtar o token não resolveria sozinho e, sem refresh token, derrubaria sessões. Uma mudança de papel não desloga ninguém.</dd>
+    <dt>Imposta por</dt><dd><code>RoleAuthorizationTests.AnOpenSession_FollowsTheMembersListAsItIsNow</code></dd>
   </dl></div>
 </details>
 

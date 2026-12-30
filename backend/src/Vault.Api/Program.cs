@@ -164,6 +164,9 @@ static WebApplication BuildConfiguredApplication(WebApplicationBuilder builder, 
                 ValidateIssuerSigningKey = true,
                 ClockSkew = TimeSpan.FromMinutes(1),
             };
+            // The signature says who is calling. What they may do is asked of
+            // the database, because it can change while the token is valid.
+            options.Events = new JwtBearerEvents { OnTokenValidated = CurrentMembership.ApplyAsync };
         });
 
     // Deny-by-default: every endpoint requires an authenticated user unless

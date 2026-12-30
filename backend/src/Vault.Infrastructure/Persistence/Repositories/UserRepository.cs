@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Vault.Application.Abstractions;
 using Vault.Domain.Entities;
+using Vault.Domain.Enums;
 
 namespace Vault.Infrastructure.Persistence.Repositories;
 
@@ -38,6 +39,13 @@ public sealed class UserRepository(VaultDbContext db) : IUserRepository
         db.Users
             .IgnoreQueryFilters()
             .FirstOrDefaultAsync(u => EF.Functions.Collate(u.Email, LoginCollation) == email, ct);
+
+    public Task<MemberRole?> FindCurrentRoleAsync(Guid userId, Guid tenantId, CancellationToken ct) =>
+        db.Users
+            .IgnoreQueryFilters()
+            .Where(u => u.Id == userId && u.TenantId == tenantId)
+            .Select(u => (MemberRole?)u.Role)
+            .FirstOrDefaultAsync(ct);
 
     public Task<User?> GetByIdAsync(Guid id, CancellationToken ct) =>
         db.Users.FirstOrDefaultAsync(u => u.Id == id, ct);
