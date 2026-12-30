@@ -5,6 +5,7 @@ import { UNGROUPED_ID } from './group-stats.util';
 import { FieldDeclarations, fieldsFor, sortFor, subtreeIds } from './groups.util';
 import { UNSECTIONED_ID, sectionRank } from './sections.util';
 import { DEFAULT_SORT, sortItems } from './sort.util';
+import { foldText } from './text.util';
 
 /**
  * Which items a screen is looking at, and who sits either side of one.
@@ -93,7 +94,7 @@ export function visibleItems(
   sections: Section[] = [],
 ): Item[] {
   const groups = source.groups;
-  const query = criteria.query.trim().toLowerCase();
+  const query = foldText(criteria.query.trim());
   const rank = sectionRank(sections, criteria.groupId);
 
   const filtered = scopeItems(items, groups, criteria.groupId).filter(
@@ -148,18 +149,18 @@ export function hasTag(item: Item, tag: string): boolean {
  * Field *names* are not searched, only their values. A group that declares
  * "Número" would otherwise make every one of its items match "num".
  *
- * `query` must already be trimmed and lower-cased — this runs once per item per
- * keystroke, and folding the needle here instead of at the call site would fold
+ * `query` must already be trimmed and passed through `foldText` — this runs once
+ * per item per keystroke, and folding the needle here instead of at the call site would fold
  * it once per item too.
  */
 export function matchesQuery(item: Item, query: string): boolean {
   if (!query) return true;
   return (
-    item.name.toLowerCase().includes(query) ||
-    item.description.toLowerCase().includes(query) ||
-    item.tags.some(tag => tag.toLowerCase().includes(query)) ||
-    item.custom.some(field => field.value.toLowerCase().includes(query)) ||
-    item.copies.some(copy => copy.custom.some(field => field.value.toLowerCase().includes(query)))
+    foldText(item.name).includes(query) ||
+    foldText(item.description).includes(query) ||
+    item.tags.some(tag => foldText(tag).includes(query)) ||
+    item.custom.some(field => foldText(field.value).includes(query)) ||
+    item.copies.some(copy => copy.custom.some(field => foldText(field.value).includes(query)))
   );
 }
 
