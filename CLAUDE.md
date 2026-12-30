@@ -34,6 +34,7 @@ npm start        # dev server → http://localhost:4200 (expects the API on 5100
 npm test         # vitest unit tests
 npm run build    # production build (must pass before merging)
 npm run verify:browser   # Playwright checks against a running dev server
+npm run verify:photos    # photo preparation in a real browser (no server needed)
 npm run check:literals   # run this when you see NG2012 (see below)
 ```
 
@@ -229,6 +230,10 @@ Full detail and rationale in [`docs/frontend-standards.md`](docs/frontend-standa
    be one step, which is why closing the editor destroyed the upload and why
    only the first file of a batch could be framed. Never reintroduce a framing
    step that gates an upload — the overlay must always be safe to dismiss.
+   **The picked file is never what is sent.** `ImagesApi` passes every upload
+   through `PhotoPreparer`, which draws the photo again: upright, under the
+   server's limit, and without the data a camera hides in it. Never add an
+   upload that goes around it. See ADR-90.
 7. **Ask for the size you are going to render.** Every image URL carries a
    variant: `images.url(id, 'thumb' | 'display' | 'full')`. A card or tile takes
    `thumb` (400px), a banner or gallery main image takes `display` (1400px), and
@@ -412,8 +417,12 @@ Full detail and rationale in [`docs/frontend-standards.md`](docs/frontend-standa
    screen, so `Cavaleiros / Ouro` reaches the Ouro *divider* when no group answers
    to the name; only the last level, and a group of that name wins. Sections are
    matched, never created: a section's identity is its position (rule 5) and a
-   file cannot say where a new one goes. Full detail in
-   [`docs/manual/flows.html`](docs/manual/flows.html) §16 and ADR-67/68/72.
+   file cannot say where a new one goes. **The export writes this same table,
+   and the import must read it back unchanged**: `csv-format.ts` owns every
+   spelling for both, `ID do item` says which item a row is, and
+   `csv-round-trip.spec.ts` holds them together. A new column goes in both or in
+   neither, and every cell written passes `guardCell`. Full detail in
+   [`docs/manual/flows.html`](docs/manual/flows.html) §16–17 and ADR-67/68/72/91.
 
 22. **A field is declared by the collection or by a group, and its `scope` says
    which record holds the value.** The two axes are orthogonal: `collection.fields`

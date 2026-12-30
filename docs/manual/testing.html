@@ -253,10 +253,16 @@ npm test -- --watch=false</code></pre>
           consertar</td>
     </tr>
     <tr>
+      <td>O que o banco recusaria é recusado antes, com <strong>400</strong> e uma
+          frase que diz o problema</td>
+      <td><code>BadDataTests</code></td>
+      <td>Um valor grande demais ou um id repetido virando 500 sem explicação</td>
+    </tr>
+    <tr>
       <td>Um vault gravado <strong>antes</strong> dos campos por exemplar continua
           legível — e a ordem das cópias sobrevive à reescrita</td>
       <td><span class="tag danger">crítico</span>
-          <code>LegacyRowCompatibilityTests</code></td>
+          <code>LegacyRowCompatibilityTests</code> (também cobre os ids de grupo reparados e que toda coleção de demonstração e todo checklist do Store pode ser salvo sem mudança)</td>
       <td>Exatamente o 500 que já aconteceu, duas vezes. Uma coleção owned
           <em>aninhada</em> cuja chave falta não vira lista vazia: o EF atribui
           null. O teste migra um passo para trás — que é como se produz a forma
@@ -351,6 +357,25 @@ npm test -- --watch=false</code></pre>
       <td>Uma reimportação para corrigir o ano apaga fotos, notas e preços pagos</td>
     </tr>
     <tr>
+      <td>A foto enviada não é o arquivo escolhido: em pé, até 5 MB, sem dados ocultos</td>
+      <td><code>photo.util.spec.ts</code>, <code>photo-upload.service.spec.ts</code> e
+          <code>npm run verify:photos</code></td>
+      <td>Foto de celular recusada por tamanho, ou enviada com o local onde foi tirada</td>
+    </tr>
+    <tr>
+      <td>A planilha exportada volta sem perda e sem mudar nada</td>
+      <td><code>csv-round-trip.spec.ts</code> (coleções geradas a partir de uma
+          semente, com barras, aspas, quebras de linha, acentos e fórmulas)</td>
+      <td>Exportar, corrigir um ano e importar de volta duplica itens, troca grupos
+          ou declara campos onde não existiam</td>
+    </tr>
+    <tr>
+      <td>Nenhuma célula exportada roda como fórmula</td>
+      <td><code>csv-round-trip.spec.ts</code> (<em>cells a spreadsheet would
+          run</em>)</td>
+      <td>Um nome de item vira código na planilha de quem abre o arquivo</td>
+    </tr>
+    <tr>
       <td>Célula vazia de <code>Exemp.</code>/<code>Estado</code> não zera a prateleira</td>
       <td><code>csv-import.spec.ts</code> (<em>leaves copies untouched when the
           columns are there but the cells are empty</em>, mais o <code>0</code> e a
@@ -380,7 +405,74 @@ npm test -- --watch=false</code></pre>
       <td><code>CurrencyTests</code>, <code>CurrencySettingsTests</code></td>
       <td><code>0.07</code> cobrado como oito centavos; BRL somado com USD</td>
     </tr>
-  </tbody>
+      <tr>
+      <td>Todo rótulo de formulário rotula de fato o seu controle</td>
+      <td><code>field.spec.ts</code> — o id sai do <code>ui-field</code>, o
+          <code>label[for]</code> aponta para ele, a dica e o erro entram no
+          <code>aria-describedby</code>, e um <em>segundo</em> controle no mesmo
+          campo cai no id próprio em vez de duplicar</td>
+      <td>A associação por aninhamento é invisível no template — ninguém vê um
+          <code>for</code> escrito. Sem o teste, um refactor que troque a ordem
+          de injeção volta a 29 controles sem nome e nada acusa</td>
+    </tr>
+    <tr>
+      <td>Um card clicável é uma âncora, não um <code>&lt;div&gt;</code> com
+          <code>routerLink</code></td>
+      <td><code>card.spec.ts</code> — varre os templates e reprova
+          <code>&lt;ui-card&gt;</code> com <code>routerLink</code> ou
+          <code>(click)</code> no host</td>
+      <td>Dois arquivos nunca aparecem no mesmo diff, então revisão não pega.
+          Escrito para impedir regressão futura, <strong>achou um defeito vivo
+          na primeira execução</strong>: todo item da visão de grade</td>
+    </tr>
+    <tr>
+      <td>Ninguém inventa uma camada de empilhamento</td>
+      <td><code>z-index.spec.ts</code> — reprova <code>z-index</code> cru acima
+          de 2 fora de <code>_themes.scss</code>, e também reprova se um arquivo
+          da lista <code>PENDING</code> parar de errar sem sair da lista</td>
+      <td>Cinco dos sete overlays já haviam adivinhado. O aviso de "sua
+          gravação foi recusada" ficava num 60 cru, abaixo de tudo</td>
+    </tr>
+    <tr>
+      <td>Um valor digitado à brasileira é lido por um só leitor</td>
+      <td>Tabelas em <code>item-form-page.spec.ts</code> e
+          <code>bulk-patch.spec.ts</code> passando
+          <code>4.200,00 / 85,50 / 12,5 / 1.000</code> pelo valor do item, pelo
+          preço do exemplar e pela aplicação em massa</td>
+      <td>Havia <em>duas</em> cópias de um parser errado, e o certo
+          (<code>parseAmount</code>) já existia ao lado. Nenhum spec do
+          formulário tinha digitado um separador decimal brasileiro</td>
+    </tr>
+    <tr>
+      <td>Sair da conta esvazia o acervo em memória</td>
+      <td><code>vault.store.spec.ts</code> ("session boundary"), inclusive pelo
+          <code>SessionReset.run()</code> — o caminho que o
+          <code>AuthService</code> chama de verdade</td>
+      <td>Todo spec montava um store novo, então nenhum tinha estado de sessão
+          anterior. Com dois tenants, o defeito é dado de outra conta na tela</td>
+    </tr>
+    <tr>
+      <td>Uma paleta nova reprova antes de embarcar</td>
+      <td><code>themes.spec.ts</code> — a lista <code>READABLE</code> (agora com
+          <code>good-strong</code>/<code>warn-strong</code>) contra
+          <code>bg</code>/<code>panel</code>/<code>panel2</code>, e o bloco
+          <code>ON_FILL</code>, que mede um token de contraste contra o
+          preenchimento em que ele senta</td>
+      <td>O spec prendia a <em>paleta</em>, então não via um token correto usado
+          no lugar errado, nem texto sobre um botão. Dois temas embarcaram com
+          rótulo de botão abaixo de AA no próprio botão</td>
+    </tr>
+    <tr>
+      <td>O que só o navegador vê</td>
+      <td><code>e2e/verify.mjs</code> — 126 checagens: nome acessível em todo
+          controle visível, contraste <em>pintado</em> em dois temas, caixa que
+          rola de lado sem declarar, glifo fazendo papel de ícone, e alvo de
+          toque em <em>tudo</em> que é interativo a 390px</td>
+      <td>Ver a seção "A classe de defeito que nenhuma suíte vê". Antes desta
+          rodada media um seletor escrito à mão, e nenhuma rota de item ou aba
+          de ajustes era aberta</td>
+    </tr>
+</tbody>
 </table>
 </div>
 
@@ -481,7 +573,7 @@ npm test -- --watch=false</code></pre>
       <td>Um <code>Viewer</code> podia apagar qualquer item</td>
       <td>Todo teste de contrato autenticava como <code>marcus@</code>, o Owner.
           O caminho felizes sempre passava</td>
-      <td><code>RoleAuthorizationTests</code>, nas três direções</td>
+      <td><code>RoleAuthorizationTests</code>, nas três direções, e com o papel mudando no meio de uma sessão aberta</td>
     </tr>
     <tr>
       <td>Um clique duplo em “Aplicar” acusava outra pessoa de ter editado a
@@ -498,6 +590,55 @@ npm test -- --watch=false</code></pre>
       <td>O app travava em “Carregando…” para sempre</td>
       <td>Nenhum spec derrubava a API durante o boot</td>
       <td><code>vault.store.spec.ts</code> nas falhas de carga</td>
+    </tr>
+    <tr>
+      <td>Entrar como outra pessoa mostrava o acervo da conta anterior</td>
+      <td><strong>Todo spec deste arquivo monta uma store nova</strong> — que é
+          exatamente por que nenhum deles podia ver um defeito de uma store que
+          sobrevive à sessão para a qual foi preenchida. Só um navegador com dois
+          logins seguidos no mesmo tab mostra isso</td>
+      <td><code>vault.store.spec.ts</code> → “session boundary”: carrega, chama
+          <code>reset()</code> e cobra <code>loaded === false</code> com zero
+          coleções; cobra que <code>ensureLoaded()</code> volta a buscar em vez
+          de curto-circuitar; cobra que os tokens de versão foram esquecidos; e
+          cobra que <code>SessionReset.run()</code> — o que
+          <code>AuthService</code> de fato chama — produz o mesmo efeito</td>
+    </tr>
+    <tr>
+      <td>Um item que ninguém estimou valia <code>R$ 0,00</code> no painel</td>
+      <td>A linha renderizava <code>sortValue(item) | money</code>: uma chave de
+          ordenação passada a um formatador de dinheiro. As duas peças estão
+          corretas isoladamente, e nada media o <em>par</em></td>
+      <td><code>dashboard-page.spec.ts</code>, nos três casos: ausência
+          (<code>—</code>), substituição pelo preço pago (<code>≈</code>) e
+          estimativa real</td>
+    </tr>
+    <tr>
+      <td>O painel dividia BRL por USD e imprimia <code>37,8%</code></td>
+      <td>Uma porcentagem é adimensional: parece um número legítimo por mais
+          incomensuráveis que sejam as parcelas, então nenhuma asserção sobre
+          <em>o formato</em> da linha reprovaria</td>
+      <td><code>dashboard-page.spec.ts</code>, nos quatro caminhos de
+          <a href="decisions.html">ADR-75</a>: uma moeda, várias com a da conta
+          presente, várias sem ela, e nenhum dado de compra</td>
+    </tr>
+    <tr>
+      <td>Uma falha era relatada no tom neutro e sumia em 2,6 s</td>
+      <td><code>flash</code> e <code>error</code> compilam igual e renderizam a
+          mesma frase. O que difere é marcador, papel ARIA, dispensa e
+          temporizador — nada disso é a mensagem</td>
+      <td><code>settings-page.spec.ts</code> cobra o <em>tom</em>
+          (<code>ToastService.current()?.tone</code>) de um export recusado e de
+          um bem-sucedido</td>
+    </tr>
+    <tr>
+      <td>Um <code>Viewer</code> recebia “+ Adicionar ao vault” na loja</td>
+      <td>A <code>StorePage</code> nunca lia <code>canEdit()</code>, e todo spec
+          dela autenticava como Owner — o mesmo ponto cego que
+          <code>RoleAuthorizationTests</code> fechou no servidor</td>
+      <td><code>store-page.spec.ts</code>: o Viewer não recebe a ação, o Editor
+          recebe, e “já está no seu vault” continua visível para os dois porque é
+          informação e não escrita</td>
     </tr>
     <tr>
       <td>Um toast vermelho de alarme falso em <em>todo</em> carregamento</td>
@@ -519,7 +660,61 @@ npm test -- --watch=false</code></pre>
           teste</td>
       <td>Olhar a tela em pt-BR. É por isso que a regra 13 pede isso</td>
     </tr>
-  </tbody>
+      <tr>
+      <td>Um preço digitado à brasileira gravava número errado, em silêncio</td>
+      <td>O <code>parseNumber</code> local da página de item tira tudo que não
+          é dígito ou ponto, então <code>4.200,00</code> vira <strong>4.2</strong>
+          e <code>85,50</code> vira <strong>8550</strong> — erro nos dois
+          sentidos. O <code>parseAmount</code> em <code>money.util.ts</code>
+          resolve isso e o importador de CSV já o usava: o app discordava de si
+          mesmo. Nenhum spec do formulário digitava um separador decimal
+          brasileiro</td>
+      <td>Uma asserção sobre <code>parseAmount</code> como <em>o único</em>
+          leitor de valor digitado, mais um spec do formulário que digita
+          <code>4.200,00</code></td>
+    </tr>
+    <tr>
+      <td>Sair da conta deixava o acervo na tela para o próximo a entrar</td>
+      <td><code>logout()</code> limpa a sessão e navega, mas não zera o
+          <code>VaultStore</code>; o <code>ensureLoaded()</code> começa com
+          <code>if (this.loaded()) return;</code>, então o login seguinte não
+          busca nada. Medido: numa re-entrada sem recarregar a página, só saem
+          <code>POST /api/auth/login</code> e <code>GET /api/images/meta</code> —
+          nenhum <code>GET /api/collections</code>. Todo spec montava um store
+          novo, então nenhum tinha estado de uma sessão anterior</td>
+      <td>Um spec que carrega, faz logout e afirma que o store voltou a
+          <code>loaded === false</code></td>
+    </tr>
+    <tr>
+      <td>Um rótulo de formulário que não rotula nada</td>
+      <td>O <code>ui-field</code> desenhava <code>&lt;label&gt;</code> sem
+          <code>for</code>, e nenhum componente de entrada aceitava
+          <code>id</code> — então <em>nenhum</em> ponto de chamada podia
+          consertar. jsdom não calcula nome acessível, e uma captura de tela não
+          mostra um nome faltando</td>
+      <td><code>verify.mjs</code>: nome acessível em todo controle visível, em
+          todas as rotas</td>
+    </tr>
+    <tr>
+      <td>Texto de trabalho no cinza que é decoração</td>
+      <td>O <code>themes.spec.ts</code> prende a <em>paleta</em>, então não vê
+          um token correto usado no lugar errado. Três auditorias acharam isso
+          de forma independente; a primeira medição encontrou de 7 a 28
+          elementos abaixo de AA em cada tela, nos dois temas</td>
+      <td><code>verify.mjs</code>: contraste <em>pintado</em> contra o fundo
+          real, em <code>devdark</code> e <code>paper</code></td>
+    </tr>
+    <tr>
+      <td>Uma galeria de largura fixa rolando de lado no celular</td>
+      <td><code>.main</code> carrega <code>overflow-y: auto</code>, então o
+          <code>overflow-x</code> computa <code>auto</code> e a região principal
+          absorve o transbordo: o documento continua com a largura exata da
+          viewport. A medição no nível do documento é estruturalmente cega para
+          isso — e nenhuma rota de item era aberta</td>
+      <td><code>verify.mjs</code>: uma caixa que rola de lado <em>sem
+          declarar</em> que rola, com as rotas de item e as abas na lista</td>
+    </tr>
+</tbody>
 </table>
 </div>
 

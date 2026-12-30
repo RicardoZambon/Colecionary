@@ -153,6 +153,30 @@ describe('browse.util', () => {
     });
   });
 
+  describe('visibleItems — searching without the accents', () => {
+    const accented: Item = {
+      ...item('Pokémon Vermelho', 'games'),
+      description: 'Versão de São Paulo',
+      tags: ['coleção'],
+      custom: [{ key: 'Edição', value: 'Única' }],
+      copies: [{ ...copy(), custom: [{ key: 'Selo', value: 'Número 7' }] }],
+    };
+    const search = (query: string) =>
+      ids(visibleItems([accented, ...ITEMS], DECLS, { ...ALL, query }));
+
+    it.each(['pokemon', 'sao paulo', 'colecao', 'unica', 'numero 7'])('finds it by "%s"', query => {
+      expect(search(query)).toEqual([accented.id]);
+    });
+
+    it.each(['POKÉMON', 'pokémon'.normalize('NFD'), 'são'])('finds it by "%s" too', query => {
+      expect(search(query)).toEqual([accented.id]);
+    });
+
+    it('finds a plain word typed with an accent', () => {
+      expect(search('tétris')).toEqual(['tetris']);
+    });
+  });
+
   describe('hasTag', () => {
     const tagged = { ...item('x', 'rare'), tags: ['CIB', 'first print'] };
 

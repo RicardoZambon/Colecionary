@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.EntityFrameworkCore;
 using Vault.Application.Collections.Dtos;
 using Vault.Application.Tenants;
 
@@ -31,6 +32,67 @@ public class RoleAuthorizationTests(VaultApiFactory factory)
     private const string Owner = "marcus@example.com";
     private const string Editor = "ana@example.com";
     private const string Viewer = "dev@example.com";
+
+    /// <summary>
+    /// A role change and a removal both hold for a session that is already open,
+    /// not from the next sign-in.
+    /// </summary>
+    [Fact]
+    public async Task AnOpenSession_FollowsTheMembersListAsItIsNow()
+    {
+        var owner = await factory.CreateAuthenticatedClientAsync(Owner);
+        var editor = await factory.CreateAuthenticatedClientAsync(Editor);
+        var original = (await owner.GetFromJsonAsync<List<MemberDto>>("/api/tenant/members"))!;
+        var ana = await factory.QueryDbAsync(db =>
+            db.Users.IgnoreQueryFilters().AsNoTracking().SingleAsync(u => u.Email == Editor));
+
+        async Task SetMembersAsync(IEnumerable<MemberDto> members) =>
+            (await owner.PutAsJsonAsync("/api/tenant/members", members.ToList())).EnsureSuccessStatusCode();
+        async Task<HttpStatusCode> EditorCreatesAsync()
+        {
+            var response = await editor.PostAsJsonAsync(
+                "/api/collections", new CreateCollectionRequest("Role change", string.Empty));
+            if (response.IsSuccessStatusCode)
+            {
+                var created = (await response.Content.ReadFromJsonAsync<CollectionDto>())!;
+                await owner.DeleteAsync($"/api/collections/{created.Id}");
+            }
+
+            return response.StatusCode;
+        }
+
+        try
+        {
+            Assert.Equal(HttpStatusCode.Created, await EditorCreatesAsync());
+
+            await SetMembersAsync(original.Select(m => m.Email == Editor ? m with { Role = "Viewer" } : m));
+            Assert.Equal(HttpStatusCode.Forbidden, await EditorCreatesAsync());
+            // Still signed in: only what the role allows has changed.
+            Assert.Equal(HttpStatusCode.OK, (await editor.GetAsync("/api/collections")).StatusCode);
+
+            await SetMembersAsync(original);
+            Assert.Equal(HttpStatusCode.Created, await EditorCreatesAsync());
+
+            await SetMembersAsync(original.Where(m => m.Email != Editor));
+            Assert.Equal(HttpStatusCode.Unauthorized, (await editor.GetAsync("/api/collections")).StatusCode);
+        }
+        finally
+        {
+            // The row itself goes back, password and all: a member added again
+            // through the API is an invitation, and other tests sign in as Ana.
+            await factory.QueryDbAsync(async db =>
+            {
+                await db.Users.IgnoreQueryFilters().Where(u => u.Email == Editor).ExecuteDeleteAsync();
+                await db.Database.ExecuteSqlAsync(
+                    $"""
+                     INSERT INTO [Identity].Users (Id, TenantId, Email, Name, Initials, Role, [Plan], PasswordHash)
+                     VALUES ({ana.Id}, {ana.TenantId}, {ana.Email}, {ana.Name}, {ana.Initials},
+                             {ana.Role.ToString()}, {ana.Plan.ToString()}, {ana.PasswordHash})
+                     """);
+                return true;
+            });
+        }
+    }
 
     /// <summary>
     /// Every catalogue write, refused for a Viewer with a 403.

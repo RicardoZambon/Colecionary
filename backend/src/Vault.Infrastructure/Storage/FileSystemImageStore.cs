@@ -27,6 +27,17 @@ public sealed class FileSystemImageStore(string root) : IImageStore
     /// <summary>Kept out of the originals folder — see <see cref="SaveDerivedAsync"/>.</summary>
     public const string DerivedDirectory = "derived";
 
+    /// <summary>
+    /// Part of every rendition's file name. Raise it when the same original
+    /// would derive to a different picture, so that what an older build cached
+    /// is derived again rather than served for ever.
+    /// </summary>
+    /// <remarks>
+    /// "v2" is the first revision that applies the EXIF orientation. Files
+    /// without a revision predate it and hold phone photos on their side.
+    /// </remarks>
+    public const string DerivedRevision = "v2";
+
     public async Task SaveAsync(
         Guid tenantId,
         Guid imageId,
@@ -67,8 +78,29 @@ public sealed class FileSystemImageStore(string root) : IImageStore
         CancellationToken ct)
     {
         var path = DerivedPathFor(tenantId, imageId, variant, contentType);
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var directory = Path.GetDirectoryName(path)!;
+        Directory.CreateDirectory(directory);
         await WriteAtomicAsync(path, data, ct);
+
+        // Nothing reads an earlier revision again. Only finished renditions go:
+        // a .tmp may be another request's write in progress.
+        foreach (var old in Matching(directory, $"{imageId:D}_{variant.ToString().ToLowerInvariant()}."))
+        {
+            if (old.EndsWith(".tmp", StringComparison.Ordinal)
+                || Path.GetFileName(old) == Path.GetFileName(path))
+            {
+                continue;
+            }
+
+            try
+            {
+                File.Delete(old);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Best effort: it goes with the image, by prefix.
+            }
+        }
     }
 
     public Task<Stream?> OpenDerivedAsync(
@@ -304,16 +336,16 @@ public sealed class FileSystemImageStore(string root) : IImageStore
         imageId.ToString("D") + ImageContentTypes.ExtensionFor(contentType));
 
     /// <summary>
-    /// <c>{root}/{tenant}/derived/{id}_{variant}.{ext}</c>. The variant name is
-    /// lowercased from the enum rather than interpolated from a string, so no
-    /// caller-supplied text ever reaches the path.
+    /// <c>{root}/{tenant}/derived/{id}_{variant}.{revision}.{ext}</c>. The
+    /// variant name is lowercased from the enum rather than interpolated from a
+    /// string, so no caller-supplied text ever reaches the path.
     /// </summary>
     private string DerivedPathFor(Guid tenantId, Guid imageId, ImageVariant variant, string contentType) =>
         Path.Combine(
             root,
             tenantId.ToString("D"),
             DerivedDirectory,
-            $"{imageId:D}_{variant.ToString().ToLowerInvariant()}"
+            $"{imageId:D}_{variant.ToString().ToLowerInvariant()}.{DerivedRevision}"
                 + ImageContentTypes.ExtensionFor(contentType));
 
     private static Stream? OpenIfPresent(string path)

@@ -12,6 +12,23 @@
   max-width: 1080px;
 }
 
+// Five controls in this file are "take the leftover width, and be allowed to
+// shrink". A placeholder rather than a mixin: `@extend` emits *one* rule with
+// the five selectors on it, where a mixin would inline the pair five times —
+// and this component is up against its 6 kB style budget.
+// "This row does not exist yet, or is not committed yet." Three places say it —
+// a composer input, the not-yet-created row in both lists, and a parent select
+// holding a move the user has not confirmed. Extended, not mixed in, for the
+// same budget reason as %flex-fill.
+%dashed-accent {
+  @extend %dashed-accent;
+}
+
+%flex-fill {
+  flex: 1;
+  min-width: 0;
+}
+
 .back {
   display: inline-flex;
   align-items: center;
@@ -23,6 +40,46 @@
 h1 {
   @include display-heading;
   margin: 0;
+}
+
+// The panel the tab strip points at with `aria-controls`. It carries the column
+// layout the three tabs used to have as direct children of the host — the gap
+// included, since the groups tab is two cards — and grows, so the sticky
+// done-row stays pinned to the bottom.
+.tab-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  flex: 1;
+  min-width: 0;
+}
+
+// The document moved under an unsaved draft. --warn rather than --danger:
+// nothing is broken and nothing is lost yet, which is the entire reason there
+// is a decision to make.
+.moved-on {
+  padding: var(--sp-3) var(--sp-4);
+  border: var(--bw) solid var(--warn);
+  border-radius: var(--radius);
+  background: var(--panel2);
+  color: var(--text2);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+
+  p {
+    margin: 0 0 var(--sp-2);
+  }
+
+  &__title {
+    color: var(--text);
+    font-weight: 700;
+  }
+
+  &__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sp-2);
+  }
 }
 
 .general {
@@ -83,9 +140,11 @@ h1 {
  * flexing and every name input collapsed to its intrinsic width.
  */
 .groups-split__detail {
-  .rename {
-    flex: 1;
-    min-width: 0;
+  // A composer is the row it is about to become, so it takes the same metrics
+  // as the rename box rather than declaring its own.
+  .rename,
+  .composer {
+    @extend %flex-fill;
 
     ::ng-deep input {
       padding: 7px 10px;
@@ -98,22 +157,78 @@ h1 {
     width: 56px;
     text-align: right;
     font-size: 11px;
-    color: var(--muted);
+    color: var(--muted-strong);
   }
 
-  /* Wide enough for a five-digit run, narrow enough to read as a number rather
-     than as another dropdown. */
-  .target {
+  // Wide enough for a five-digit run, narrow enough to read as a number rather
+  // than as another dropdown. The section row only: the group target is a field
+  // in the grid above, where 78px truncated its own placeholder.
+  .section-chip .target {
     flex: none;
     width: 78px;
   }
 }
 
-.detail__name,
-.detail__parent,
-.detail__order,
+// The name on its own line, then the three settings that qualify it on the next.
+//
+// This was an auto-fit grid of all four fields, and an auto-fit track drops
+// whichever item does not fit onto a line of its own: the name sat beside two
+// of them and `Meta` was left over, reading as a field come adrift rather than
+// one of a set. Sizing the track to hold three columns does not fix it either —
+// at 1440px it did, and at 1100px and 768px the orphan just moved.
+//
+// So the fields stack, and the three that belong together are one flex row
+// (below). Every child here spans the full width now, which is what makes this
+// a column rather than a grid pretending to be one.
+.detail__grid {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  padding: var(--sp-3) 0 0;
+}
+
+// Flex, not columns: it shrinks all three together instead of dropping one, so
+// the set stays a set at every width — and it stops being a row only below
+// `$bp-sm`, where a single column is the right answer anyway. The name is the
+// widest thing in the card (free text, against two selects and a number), which
+// is why it keeps a line to itself above.
+.detail__row {
+  display: flex;
+  gap: var(--sp-4);
+
+  > * {
+    @extend %flex-fill;
+    // Without this a flex item refuses to shrink below its content's
+    // min-content width, and a <select> holding a long group path reports a
+    // wide one — which would push the row out of the card instead of sharing
+    // the space.
+    min-width: 0;
+  }
+
+  @include upto($bp-sm) {
+    flex-direction: column;
+  }
+}
+
+// Two selects answering one question — what to order by, and which way — so
+// they share a line inside the one field.
+.detail__pair {
+  display: flex;
+  gap: 6px;
+
+  .order-by {
+    @extend %flex-fill;
+  }
+
+  .direction {
+    flex: none;
+    min-width: 86px;
+  }
+}
+
 .detail__fields,
-.detail__sections {
+.detail__sections,
+.detail__migrate {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -123,7 +238,25 @@ h1 {
   .fields-label {
     @include mono-label(var(--fs-xs), 0.1em);
     text-transform: uppercase;
+    // A line of its own, like the chips below — see the note on the rule that
+    // gives them theirs. Declared here rather than in that selector list,
+    // where it cost two more copies of a three-part descendant selector than
+    // this component's style budget had left.
+    width: 100%;
   }
+}
+
+// The sentence that used to be one paragraph of everything, split and attached
+// to the list it describes. Same size and colour as `ui-field`'s own hint, so a
+// hint under a control and a hint under a list read as one thing — and the
+// sharing tab's note is the same object, so it is the same rule.
+.detail__hint,
+.sharing__note {
+  width: 100%;
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  color: var(--text2);
+  line-height: 1.5;
 }
 
 /* One declaration per line, for fields and sections alike. Both are lists of
@@ -134,81 +267,29 @@ h1 {
    of its own and the trailing buttons still share the last one. */
 .detail__fields,
 .detail__sections {
-  .fields-label,
   .field-chip,
   .section-chip {
     width: 100%;
   }
 }
 
-.detail__parent {
-  .parent {
-    flex: 1;
-    min-width: 170px;
-  }
+// The one control on the page that shows a value nothing has applied yet. A
+// native select cannot be snapped back to a value its binding never left, so
+// instead of pretending it was not operated the box says it is uncommitted —
+// the same dashed accent a composer row uses, plus a label.
+.detail__parent--pending .parent ::ng-deep select {
+  @extend %dashed-accent;
 }
 
-/*
- * The preview a move has to survive before it commits. `fieldsFor` merges the
- * whole ancestor path and `sortFor` takes the nearest ancestor that sets one,
- * so a move re-declares what every item in the branch shows — and nothing
- * afterwards looks broken, which is exactly why it is stated up front.
- */
-.move-preview {
-  margin-top: var(--sp-3);
-  padding: var(--sp-3);
-  border: var(--bw) solid var(--accent);
-  border-radius: var(--radius);
-  background: var(--panel2);
-  font-size: var(--fs-sm);
-
-  &__head {
-    margin: var(--sp-1) 0 var(--sp-2);
-    color: var(--text);
-    font-weight: 600;
-  }
-
-  &__list {
-    margin: 0;
-    padding-left: var(--sp-5);
-    color: var(--text2);
-  }
-
-  &__lost {
-    color: var(--warn);
-  }
-
-  &__note {
-    margin: var(--sp-2) 0 0;
-    color: var(--muted);
-    font-size: var(--fs-xs);
-  }
-
-  &__clash {
-    margin: var(--sp-2) 0 0;
-    color: var(--warn);
-  }
-
-  &__actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: var(--sp-2);
-    margin-top: var(--sp-3);
-  }
+.detail__unapplied {
+  color: var(--warn-strong);
+  font-size: var(--fs-xs);
 }
 
-.detail__order {
-  .order-by {
-    min-width: 170px;
-  }
-
-  .direction {
-    min-width: 86px;
-  }
-
-  .fields-label.spaced {
-    margin-left: 10px;
-  }
+// Held away from the add beside it: the two used to share a 10px gap, and one
+// of them deletes the whole group with no undo.
+.detail__remove {
+  margin-left: 12px;
 }
 
 /* The shared row. A declared field and a section are the same kind of thing to
@@ -231,14 +312,12 @@ h1 {
   color: var(--text2);
 
   .name {
-    flex: 1;
-    min-width: 0;
+    @extend %flex-fill;
   }
 
   /* Dashed accent for the row that does not exist yet, in both lists. */
   &--new {
-    border-style: dashed;
-    border-color: var(--accent);
+    @extend %dashed-accent;
   }
 }
 
@@ -258,44 +337,38 @@ h1 {
   }
 }
 
-/* A field row now carries a name and *two* selects, and on a phone those three
-   cannot share a line: the name is the only one whose width is not fixed, so it
-   is the one that collapses, and a name like "Box condition" wrapped into the
-   type select beside it. Below the breakpoint the name takes the whole first
-   line and the controls line up under it — which is the same shape the fields
-   list already takes against the detail column, one declaration per line. */
+// A field row carries a name and *two* selects; a section row carries a name, a
+// count, a target and four buttons. On a phone neither fits a line: the name is
+// the only column whose width is not fixed, so it is the one that collapses —
+// and the section row, which had no wrap rule at all, pushed the remove button
+// off the right edge and gave the whole document a horizontal scrollbar. Below
+// the breakpoint the name takes the first line and the fixed columns share the
+// second, which is the shape the detail column already uses everywhere else.
 @include upto($bp-md) {
-  .field-chip {
+  .field-chip,
+  .section-chip {
     flex-wrap: wrap;
     padding-top: 6px;
     padding-bottom: 6px;
+  }
 
-    .name {
-      flex: 1 0 100%;
-    }
+  .field-chip .name,
+  .section-chip .rename {
+    flex: 1 0 100%;
+  }
 
-    .type,
-    .scope {
-      flex: 1;
-      width: auto;
-      min-width: 0;
-    }
+  .field-chip .type,
+  .field-chip .scope,
+  .section-chip .target {
+    flex: 1;
+    width: auto;
+    min-width: 0;
   }
 }
 
-/* The inline editor inside a "new" row. It has to read as the row it is about
-   to become — same height, same metrics, filling the line — which is why it is
-   no longer the 120px, 11px inline scrap that suited a pill. */
-.field-input {
-  flex: 1;
-  min-width: 0;
-  padding: 7px 10px;
-  color: var(--text);
-  font-size: 12.5px;
-  font-family: var(--font-body);
-  background: var(--panel2);
-  border: var(--bw) solid var(--border);
-  border-radius: var(--radius);
+// Its share of the line; `ui-inline-edit` brings the box.
+.composer {
+  @extend %flex-fill;
 }
 
 .new-group {
@@ -314,26 +387,19 @@ h1 {
     font-family: var(--font-mono);
     font-size: 10px;
     text-transform: uppercase;
-    color: var(--muted);
+    color: var(--muted-strong);
     flex: none;
   }
 
-  &__input {
-    flex: 1;
-    min-width: 0;
-    background: var(--panel2);
-    border: var(--bw) dashed var(--accent);
-    color: var(--text);
-    border-radius: var(--radius);
-    padding: 7px 10px;
-    font-family: var(--font-body);
-    font-size: 12.5px;
+  // Dashed accent, like every other row that does not exist yet.
+  .composer ::ng-deep input {
+    @extend %dashed-accent;
   }
 }
 
 .fine-print {
   font-size: 11px;
-  color: var(--muted);
+  color: var(--muted-strong);
   padding-top: 10px;
 
   a {
@@ -350,11 +416,20 @@ h1 {
 
 .invite-row {
   display: flex;
+  // The email now carries a label and, when it is refused, a message under it;
+  // the role and the button line up with the box rather than with the label.
+  align-items: flex-end;
+  flex-wrap: wrap;
   gap: 8px;
 
   .invite-email {
-    flex: 1;
+    flex: 1 1 200px;
     min-width: 0;
+  }
+
+  .invite-role {
+    flex: none;
+    min-width: 116px;
   }
 }
 
@@ -389,7 +464,7 @@ h1 {
   .email {
     display: block;
     font-size: 11px;
-    color: var(--muted);
+    color: var(--muted-strong);
   }
 }
 
@@ -417,14 +492,22 @@ h1 {
 
   &__note {
     font-size: var(--fs-xs);
-    color: var(--muted);
+    /* A sentence telling the user their work is being saved is the thing they
+       read to know the page is safe to leave. Measured 3.65:1 / 3.14:1 on
+       --muted; --muted is documented as decoration and excluded from the AA
+       spec on purpose. */
+    color: var(--muted-strong);
+  }
+
+  // The secondary type layer, not the decorative grey: this is the one line
+  // that says whether the work on screen has left the page.
+  &__state {
+    margin-left: var(--sp-2);
+    color: var(--muted-strong);
+    font-weight: 600;
   }
 }
 
-.missing {
-  color: var(--muted);
-  font-size: 13px;
-}
 
 /* Only what differs: the row's frame and its fixed columns are both declared
    once, above. No max-width on the name on purpose — `.rename` flexes at the
@@ -432,6 +515,13 @@ h1 {
 .section-chip .count {
   font-family: var(--font-mono);
   font-size: 10.5px;
+}
+
+// `ui-reorder` is absolutely positioned by default, to overlay a draggable
+// card. This row is inline, so it takes its place in the line.
+.section-chip__reorder {
+  position: static;
+  flex: none;
 }
 
 /* Master–detail. 280px is enough for four levels of indent plus a name before
@@ -479,7 +569,7 @@ h1 {
   flex: 1;
   min-width: 0;
   font-size: 12.5px;
-  color: var(--muted);
+  color: var(--muted-strong);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -499,7 +589,7 @@ h1 {
 
 .detail__empty {
   padding: 28px 10px;
-  color: var(--muted);
+  color: var(--muted-strong);
   font-size: 12.5px;
   text-align: center;
 }

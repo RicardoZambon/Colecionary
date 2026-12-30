@@ -415,6 +415,14 @@ POST /api/import?confirmed=true&amp;replace=&lt;id&gt;&amp;replaceVersion=&lt;et
 </p>
 
 <p>
+  Cada coleção viva é pareada <strong>no máximo uma vez</strong>. Entre
+  homônimas, ganha a que tem o mesmo id do arquivo: foi dela que o backup saiu. O
+  que sobra entra como coleção nova. Sem essa regra, duas coleções de mesmo nome
+  no arquivo caíam sobre a mesma coleção viva, e a segunda apagava os itens da
+  primeira.
+</p>
+
+<p>
   O segundo upload é intencional. Estacionar o primeiro no servidor entre as duas
   requisições economizaria os bytes e custaria um stash com tempo de vida,
   expiração e rotina de limpeza; um retry sem estado não tem nada disso, e um
@@ -464,6 +472,16 @@ POST /api/import?confirmed=true&amp;replace=&lt;id&gt;&amp;replaceVersion=&lt;et
   precisam ser únicos na coleção: o merge do grafo indexa a lista por id, então
   um duplicado viraria um 500 lá no fundo em vez do 400 que ele é
   (<code>SectionIdsMustBeUnique</code>).
+</p>
+
+<p>
+  A mesma regra vale para ids de grupo, ids de item e e-mails de membro. A
+  comparação <strong>ignora maiúsculas</strong>, porque a chave no banco também
+  ignora: <code>a</code> e <code>A</code> são o mesmo id para ele. O valor
+  do item vai até <code>9999999999.99</code>, que é o que a coluna
+  <code>decimal(12, 2)</code> comporta. Preço e valor de um exemplar não têm esse
+  teto, porque moram num documento JSON. Sem essas checagens, o banco recusa e o
+  cliente recebe um 500 que não diz o que corrigir.
 </p>
 
 <p>

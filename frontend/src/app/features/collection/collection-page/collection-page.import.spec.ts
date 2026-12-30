@@ -3,7 +3,7 @@ import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { Observable, of, throwError } from 'rxjs';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   VaultApi,
@@ -311,5 +311,50 @@ describe('CollectionPage — CSV import', () => {
   it('never offers the import to a reader', async () => {
     const page = await mount({ role: 'Viewer' });
     expect(page.buttonNamed('Import')).toBeNull();
+  });
+});
+
+describe('CollectionPage — spreadsheet export', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    TestBed.resetTestingModule();
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  /** What the browser was handed to download. */
+  function downloads() {
+    const files: { blob: Blob; name: string }[] = [];
+    let blob: Blob;
+    Object.assign(URL, {
+      createObjectURL: (value: Blob) => {
+        blob = value;
+        return 'blob:test';
+      },
+      revokeObjectURL: () => {},
+    });
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      files.push({ blob, name: this.download });
+    });
+    return files;
+  }
+
+  it('gives a reader every item, whatever is on screen, and writes nothing', async () => {
+    const files = downloads();
+    const page = await mount({ role: 'Viewer' });
+    TestBed.inject(VaultStore).query.set('matches nothing at all');
+    page.fixture.detectChanges();
+
+    page.buttonNamed('Export')!.click();
+
+    expect(files).toHaveLength(1);
+    expect(files[0].name).toMatch(/^[\w-]+-\d{4}-\d{2}-\d{2}\.csv$/);
+    const bytes = new Uint8Array(await files[0].blob.arrayBuffer());
+    // The mark that makes Excel read the accents.
+    expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+    const text = new TextDecoder().decode(bytes);
+    for (const item of collection().items) expect(text).toContain(item.id);
+    expect(page.api.updates).toHaveLength(0);
   });
 });

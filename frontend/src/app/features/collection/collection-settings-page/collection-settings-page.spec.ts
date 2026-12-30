@@ -2,11 +2,12 @@ import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
-import { Observable, of } from 'rxjs';
+import { Observable, of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   VaultApi,
+  VaultConflictError,
   VersionedCollection,
   VersionedItem,
 } from '../../../core/api/vault-api';
@@ -22,6 +23,7 @@ import {
 import { I18nService } from '../../../core/i18n';
 import { UNGROUPED_ID } from '../../../core/utils/group-stats.util';
 import { ConfirmService } from '../../../core/state/confirm.service';
+import { ConflictService } from '../../../core/state/conflict.service';
 import { VaultStore } from '../../../core/state/vault.store';
 import { CollectionSettingsPage } from './collection-settings-page';
 
@@ -31,20 +33,54 @@ class FakeVaultApi extends VaultApi {
   readonly puts: Collection[] = [];
 
   /**
-   * The version every write quotes back. A constant here because these tests
-   * are not about the guard — they only have to satisfy it, the way a client in
-   * sync with the server always does.
+   * One version per collection, moved by every accepted write and demanded back
+   * by the next one — a real server rather than a permissive one.
+   *
+   * It used to be a constant that `updateCollection` never even looked at,
+   * which is exactly why this file could not see that "Keep mine" re-quoted a
+   * dead token and was refused for ever.
    */
-  private static readonly VERSION = '"1"';
+  private readonly versions = new Map<string, number>();
+  /** Every `If-Match` the page's saves quoted, in order. */
+  readonly preconditions: string[] = [];
+  /**
+   * The next write finds the collection already moved on — a second writer that
+   * got in between the version refresh and the PUT.
+   */
+  raceNextWrite = false;
+
+  /** Moves a collection on behind the page's back, as another tab would. */
+  moveOn(id: string): void {
+    this.versions.set(id, (this.versions.get(id) ?? 1) + 1);
+  }
 
   listCollections(): Observable<VersionedCollection[]> {
-    return of(structuredClone(this.collections).map(collection => this.versioned(collection)));
+    return of(
+      structuredClone(this.collections).map(collection => {
+        this.versions.set(collection.id, this.versions.get(collection.id) ?? 1);
+        return this.versioned(collection);
+      }),
+    );
   }
   createCollection(): Observable<VersionedCollection> {
     return of(this.versioned(structuredClone(this.collections[0])));
   }
-  updateCollection(collection: Collection): Observable<VersionedCollection> {
+  updateCollection(collection: Collection, version: string): Observable<VersionedCollection> {
+    // Recorded before the precondition, because `puts` means "what the page
+    // sent" — a refused attempt is exactly the thing these tests count.
     this.puts.push(structuredClone(collection));
+    if (this.raceNextWrite) {
+      this.raceNextWrite = false;
+      this.moveOn(collection.id);
+    }
+    this.preconditions.push(version);
+    if (version !== this.tag(collection.id)) {
+      return throwError(() => new VaultConflictError(collection.id, 'Changed somewhere else.'));
+    }
+    this.moveOn(collection.id);
+    this.collections = this.collections.map(c =>
+      c.id === collection.id ? structuredClone(collection) : c,
+    );
     return of(this.versioned(collection));
   }
   deleteCollection(): Observable<void> {
@@ -53,15 +89,21 @@ class FakeVaultApi extends VaultApi {
   importStoreListing(): Observable<VersionedCollection> {
     return of(this.versioned(structuredClone(this.collections[0])));
   }
-  upsertItem(_collectionId: string, item: Item): Observable<VersionedItem> {
-    return of({ version: FakeVaultApi.VERSION, item });
+  upsertItem(collectionId: string, item: Item): Observable<VersionedItem> {
+    this.moveOn(collectionId);
+    return of({ version: this.tag(collectionId), item });
   }
-  deleteItem(): Observable<string> {
-    return of(FakeVaultApi.VERSION);
+  deleteItem(collectionId: string): Observable<string> {
+    this.moveOn(collectionId);
+    return of(this.tag(collectionId));
+  }
+
+  private tag(id: string): string {
+    return `"${this.versions.get(id) ?? 1}"`;
   }
 
   private versioned(collection: Collection): VersionedCollection {
-    return { version: FakeVaultApi.VERSION, collection };
+    return { version: this.tag(collection.id), collection };
   }
   listStoreListings(): Observable<StoreListing[]> {
     return of([]);
@@ -214,10 +256,16 @@ async function mount(opts: { collection?: Collection; tab?: string; g?: string }
   const byLabel = (aria: string) =>
     el.querySelector(`[aria-label="${aria}"]`) as HTMLInputElement & HTMLSelectElement;
 
+  /** The banner's two buttons: take the latest, then keep mine. */
+  const movedOnButtons = () =>
+    [...el.querySelectorAll('.moved-on ui-button button')] as HTMLButtonElement[];
+
   return {
     api,
     el,
     fixture,
+    page: fixture.componentInstance,
+    movedOnButtons,
     navigate,
     pick,
     type,
@@ -243,6 +291,231 @@ describe('CollectionSettingsPage', () => {
   beforeEach(() => {
     localStorage.clear();
     TestBed.resetTestingModule();
+  });
+
+  // --- the document moving under the draft (the blocker) ---
+
+  it('stops writing when the collection moved under an unsaved draft', async () => {
+    // The page used to clone the collection once per id and never again, so a
+    // reload — which is exactly what the conflict notice's "Reload the latest
+    // version" does — left this page holding the pre-conflict document. The
+    // next keystroke PUT it wholesale, and the fresh version token made the
+    // server accept it: every edit the other person made was gone.
+    const page = await mount();
+    const name = page.el.querySelector('.general ui-text-input input') as HTMLInputElement;
+    page.type(name, 'Mine');
+    // Debounced, so nothing has been sent yet — this is the dangerous window.
+    expect(page.api.puts).toHaveLength(0);
+
+    page.api.collections = [collection({ name: 'Theirs' })];
+    await TestBed.inject(VaultStore).load();
+    page.fixture.detectChanges();
+
+    // Said in the page, with the two real choices, and autosave disarmed.
+    expect(page.el.querySelector('.moved-on')).not.toBeNull();
+
+    page.type(name, 'Mine again');
+    await page.done();
+    expect(page.api.puts).toHaveLength(0);
+    // And it did not claim to have saved on the way out.
+    expect(page.navigate).not.toHaveBeenCalledWith(['/c', 'c1'], expect.anything());
+
+    // Taking the latest reloads first, so the draft quotes a version the server
+    // will still accept.
+    page.click(page.el.querySelector('.moved-on ui-button button')!);
+    await tick();
+    page.fixture.detectChanges();
+    expect(page.el.querySelector('.moved-on')).toBeNull();
+    expect((page.el.querySelector('.general ui-text-input input') as HTMLInputElement).value).toBe(
+      'Theirs',
+    );
+  });
+
+  it('takes its own save back without asking anybody anything', async () => {
+    // The echo of our own write is a new object in the store too, so the
+    // banner has to tell "somebody else saved" from "we just saved".
+    const page = await mount();
+    const name = page.el.querySelector('.general ui-text-input input') as HTMLInputElement;
+    page.type(name, 'Mine');
+    await page.done();
+
+    expect(page.lastPut().name).toBe('Mine');
+    expect(page.el.querySelector('.moved-on')).toBeNull();
+  });
+
+  it('writes the kept draft over the other save, instead of being refused for ever', async () => {
+    // The blocker. A 412 never moved the store's version token, so "Keep mine
+    // (writes over the other save)" re-armed the debounce, re-quoted the dead
+    // token and earned an identical refusal — the banner came back, the line
+    // above Done advised trying again in a moment, and nothing would ever save.
+    // The only sequence that worked was the *shell* notice's reload followed by
+    // this button, which nothing told anybody about.
+    const page = await mount();
+    const name = () => page.el.querySelector('.general ui-text-input input') as HTMLInputElement;
+    page.type(name(), 'Mine');
+    // Somebody else saves while the debounce is running.
+    page.api.moveOn('c1');
+    await page.done();
+
+    expect(page.el.querySelector('.moved-on')).not.toBeNull();
+    expect(page.api.puts).toHaveLength(1);
+
+    // One event, one voice: the shell notice stands down while this page is
+    // showing the banner for the same collection.
+    expect(TestBed.inject(ConflictService).pending()).toBeNull();
+
+    page.click(page.movedOnButtons()[1]);
+    await tick();
+    page.fixture.detectChanges();
+
+    // It wrote, and the draft was never touched on the way.
+    expect(page.el.querySelector('.moved-on')).toBeNull();
+    expect(name().value).toBe('Mine');
+    expect(page.lastPut().name).toBe('Mine');
+    expect(page.api.collections[0].name).toBe('Mine');
+    // The refused attempt quoted the version the page loaded with; the second
+    // quoted the refreshed one. Re-quoting '"1"' is the bug.
+    expect(page.api.preconditions).toEqual(['"1"', '"2"']);
+  });
+
+  it('says a second writer got in, rather than appearing to do nothing twice', async () => {
+    const page = await mount();
+    const name = () => page.el.querySelector('.general ui-text-input input') as HTMLInputElement;
+    page.type(name(), 'Mine');
+    page.api.moveOn('c1');
+    await page.done();
+    const i18n = TestBed.inject(I18nService);
+    expect(page.el.querySelector('.moved-on__body')!.textContent).toContain(
+      i18n.t('collSettings.movedOn.body'),
+    );
+
+    // A save lands in the window between the version refresh and the PUT.
+    page.api.raceNextWrite = true;
+    page.click(page.movedOnButtons()[1]);
+    await tick();
+    page.fixture.detectChanges();
+
+    expect(page.el.querySelector('.moved-on')).not.toBeNull();
+    expect(page.el.querySelector('.moved-on__body')!.textContent).toContain(
+      i18n.t('collSettings.movedOn.stillRefused'),
+    );
+
+    // And pressing it again is the right move, which is what that sentence says.
+    page.click(page.movedOnButtons()[1]);
+    await tick();
+    page.fixture.detectChanges();
+    expect(page.el.querySelector('.moved-on')).toBeNull();
+    expect(page.lastPut().name).toBe('Mine');
+  });
+
+  it('does not advise waiting while the banner is what saving is waiting on', async () => {
+    // `collSettings.notSaved` ends with "try again in a moment", which cannot
+    // work: nothing saves until the banner is answered.
+    const page = await mount();
+    const name = page.el.querySelector('.general ui-text-input input') as HTMLInputElement;
+    page.type(name, 'Mine');
+    page.api.moveOn('c1');
+    await page.done();
+
+    const i18n = TestBed.inject(I18nService);
+    expect(page.el.querySelector('.done-row [role="status"]')?.textContent?.trim()).toBe(
+      i18n.t('collSettings.savePaused'),
+    );
+  });
+
+  // --- leaving with work the page is knowingly not saving (the other blocker) ---
+
+  it('asks before leaving while the banner has autosave disarmed', async () => {
+    // Reproduced: banner up, type, click Dashboard — every edit gone, with no
+    // question, no toast and no trace. The route had `canActivate` and no
+    // `canDeactivate`, while the item form has had one all along.
+    const page = await mount();
+    const name = () => page.el.querySelector('.general ui-text-input input') as HTMLInputElement;
+    page.type(name(), 'Mine');
+    page.api.collections = [collection({ name: 'Theirs' })];
+    await TestBed.inject(VaultStore).load();
+    page.fixture.detectChanges();
+    expect(page.el.querySelector('.moved-on')).not.toBeNull();
+
+    page.type(name(), 'MY IMPORTANT UNSAVED WORK');
+
+    const leaving = page.page.confirmLeave();
+    await tick();
+    const confirm = TestBed.inject(ConfirmService);
+    expect(confirm.pending()?.titleKey).toBe('confirm.leaveSettings.title');
+
+    // Staying keeps every keystroke, which is the whole point of asking.
+    confirm.answer(false);
+    expect(await leaving).toBe(false);
+    page.fixture.detectChanges();
+    expect(name().value).toBe('MY IMPORTANT UNSAVED WORK');
+
+    // And discarding is allowed — it is a question, not a trap.
+    const again = page.page.confirmLeave();
+    await tick();
+    confirm.answer(true);
+    expect(await again).toBe(true);
+  });
+
+  it('leaves a clean page silently, and flushes a pending save instead of asking', async () => {
+    // A guard that asks on every exit is a guard people click through.
+    const page = await mount();
+    const confirm = TestBed.inject(ConfirmService);
+    expect(await page.page.confirmLeave()).toBe(true);
+    expect(confirm.pending()).toBeNull();
+
+    const name = page.el.querySelector('.general ui-text-input input') as HTMLInputElement;
+    page.type(name, 'Mine');
+    // Debounced: nothing has been sent, and this is the window that used to
+    // cost 400 ms worth of typing.
+    expect(page.api.puts).toHaveLength(0);
+
+    expect(await page.page.confirmLeave()).toBe(true);
+    expect(confirm.pending()).toBeNull();
+    expect(page.lastPut().name).toBe('Mine');
+  });
+
+  // --- sharing: what the card can actually promise ---
+
+  it('refuses a half-typed address on the field instead of in a toast 400ms later', async () => {
+    // `includes('@')` passed `ana@`, appended it to the document, and the
+    // server's whole-document EmailAddress() rule then refused the entire PUT —
+    // so the user's unrelated edits on this page did not save either, and the
+    // red toast that arrived pointed at nothing.
+    const page = await mount({ tab: 'sharing' });
+    const email = page.el.querySelector('.invite-email input') as HTMLInputElement;
+    page.type(email, 'ana@');
+    page.click(page.el.querySelector('.invite-row ui-button button')!);
+
+    expect(page.el.querySelector('.invite-email .error')).not.toBeNull();
+    expect(page.el.querySelectorAll('.member-row')).toHaveLength(0);
+
+    // Typing is the retry, so the refusal clears with it.
+    page.type(email, 'ana@example.com');
+    expect(page.el.querySelector('.invite-email .error')).toBeNull();
+    page.click(page.el.querySelector('.invite-row ui-button button')!);
+    expect(page.el.querySelectorAll('.member-row')).toHaveLength(1);
+
+    // And the same address a second time is refused rather than duplicated:
+    // the list is tracked by email, so a duplicate broke the tab's own render
+    // and wrote the same person into the document twice.
+    page.type(email, 'ANA@example.com');
+    page.click(page.el.querySelector('.invite-row ui-button button')!);
+    expect(page.el.querySelector('.invite-email .error')).not.toBeNull();
+    expect(page.el.querySelectorAll('.member-row')).toHaveLength(1);
+
+    await page.done();
+    expect(page.lastPut().members.map(m => m.email)).toEqual(['ana@example.com']);
+  });
+
+  // --- ?tab= is untrusted input like every other query param ---
+
+  it('falls back to General for a tab nobody declared, with that tab selected', async () => {
+    const page = await mount({ tab: 'fields' });
+    // The strip agrees with the body: it used to highlight nothing at all while
+    // the switch fell through to General.
+    expect(page.el.querySelector('.tab.active')?.textContent?.trim()).toBe('General');
+    expect(page.el.querySelector('.general')).not.toBeNull();
   });
 
   // --- currency override (rule 8) ---
@@ -296,9 +569,9 @@ describe('CollectionSettingsPage', () => {
   it('starts a new group with the nullable fields present and null', async () => {
     const page = await mount({ tab: 'groups' });
     page.click(page.el.querySelector('.groups-card__head ui-button button')!);
-    page.type(page.el.querySelector('.new-group__input') as HTMLInputElement, 'Alpha');
+    page.type(page.el.querySelector('.new-group .composer input') as HTMLInputElement, 'Alpha');
     page.el
-      .querySelector('.new-group__input')!
+      .querySelector('.new-group .composer input')!
       .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     page.fixture.detectChanges();
     await page.done();
@@ -315,7 +588,7 @@ describe('CollectionSettingsPage', () => {
 
     page.click(card.querySelector('ui-button button')!);
     page.fixture.detectChanges();
-    const input = card.querySelector('.field-input') as HTMLInputElement;
+    const input = card.querySelector('.field-chip--new .composer input') as HTMLInputElement;
     page.type(input, 'Prateleira');
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     page.fixture.detectChanges();
@@ -326,6 +599,92 @@ describe('CollectionSettingsPage', () => {
     ]);
     // And no group grew a copy of it — that is the whole difference.
     expect(page.lastPut().groups.every(g => g.fields.length === 0)).toBe(true);
+  });
+
+  it('sets a new field to text-per-item, and lets the committed row change it', async () => {
+    // The composer used to offer a type select and a scope select, and neither
+    // could be operated at all: pressing one blurred the name box, the blur
+    // committed the field, and the @if tore the selects out of the DOM before
+    // the click could land. Every attempt produced text/per-item and a vanished
+    // row. So the composer asks for the name and the chip takes the rest.
+    const page = await mount({ tab: 'groups', g: 'zeta' });
+    const card = page.detail();
+    const add = [...card.querySelectorAll('button')].find(b =>
+      b.textContent?.includes('+ Field in zeta'),
+    )!;
+    page.click(add);
+
+    const input = card.querySelector('.field-chip--new .composer input') as HTMLInputElement;
+    page.type(input, 'Ano de compra');
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    page.fixture.detectChanges();
+
+    page.pick(page.byLabel('Type of field Ano de compra'), 'date');
+    await page.done();
+
+    expect(page.lastPut().groups.find(g => g.id === 'zeta')!.fields).toEqual([
+      { name: 'Ano de compra', type: 'date', scope: 'item' },
+    ]);
+  });
+
+  it('opens the sub-group composer inside the pane the button lives in', async () => {
+    // The one defect the project owner reported. "+ Sub" is in the detail card
+    // and the box it opened rendered in the tree card — a different column on a
+    // desktop, and below $bp-lg, where the two stack, several hundred pixels
+    // off the top of a phone screen. The button appeared to do nothing.
+    const page = await mount({ tab: 'groups', g: 'zeta' });
+    // Nothing is being composed until somebody asks. Angular's safe navigation
+    // yields null, so `pendingGroupParent()?.parentId === null` was true with
+    // nothing pending and the tree card opened with a composer already in it.
+    expect(page.el.querySelector('.new-group')).toBeNull();
+
+    const sub = [...page.detail().querySelectorAll('button')].find(b =>
+      b.textContent?.includes('+ Sub'),
+    )!;
+    page.click(sub);
+
+    expect(page.detail().querySelector('.new-group .composer input')).not.toBeNull();
+    expect(
+      page.el.querySelector('.groups-split__tree .new-group .composer input'),
+    ).toBeNull();
+  });
+
+  it('asks before hiding values on N items behind a scope change, and puts the select back', async () => {
+    // The neighbouring ✕ asks with the count for the identical consequence:
+    // the field stops being shown, N items hold a value, nothing is deleted.
+    // This dropdown did it silently — and additionally wiped the group ordering
+    // that pointed at the field.
+    const page = await mount({
+      collection: collection({
+        groups: [
+          group('zeta', {
+            fields: [{ name: 'Issue', type: 'number', scope: 'item' }],
+            sort: { by: 'field:Issue', direction: 'asc' },
+          }),
+        ],
+        items: [{ ...item('seiya', 'zeta'), custom: [{ key: 'Issue', value: '12' }] }],
+      }),
+      tab: 'groups',
+      g: 'zeta',
+    });
+
+    const scope = page.byLabel('What field Issue describes');
+    page.pick(scope, 'copy');
+    await page.answerConfirm(false);
+    await page.done();
+
+    // Declined: the declaration and the ordering are both untouched, and the
+    // control is showing the truth again rather than the abandoned answer.
+    expect(page.lastPut().groups[0].fields[0].scope).toBe('item');
+    expect(page.lastPut().groups[0].sort).not.toBeNull();
+    expect(page.byLabel('What field Issue describes').value).toBe('item');
+
+    page.pick(page.byLabel('What field Issue describes'), 'copy');
+    await page.answerConfirm();
+    await page.done();
+
+    expect(page.lastPut().groups[0].fields[0].scope).toBe('copy');
+    expect(page.lastPut().groups[0].sort).toBeNull();
   });
 
   it('drops an ordering that pointed at a field being moved to copy scope', async () => {
@@ -668,10 +1027,10 @@ describe('CollectionSettingsPage', () => {
       g: 'espanha',
     });
 
-    const convert = [...page.el.querySelectorAll('.detail__sections button')].find(b =>
-      b.textContent?.includes('Turn sub-groups into sections'),
-    )!;
+    const convert = page.el.querySelector('.detail__migrate button')!;
     page.click(convert);
+    // It deletes every sub-group and refiles their items, so it asks.
+    await page.answerConfirm();
     await page.done();
 
     const saved = page.lastPut();
@@ -706,7 +1065,8 @@ describe('CollectionSettingsPage', () => {
       g: 'espanha',
     });
 
-    expect(page.detail().querySelectorAll('.detail__sections ui-button')).toHaveLength(1);
+    // The migration is not offered at all, so there is no block to draw it in.
+    expect(page.detail().querySelector('.detail__migrate')).toBeNull();
   });
 
   it('removing a section unfiles its items instead of refusing', async () => {
@@ -744,7 +1104,8 @@ describe('CollectionSettingsPage', () => {
       g: 'espanha',
     });
 
-    page.click(page.el.querySelector('[aria-label="Move Prata earlier"]')!);
+    // `ui-reorder` names the position in the label, so the match is a prefix.
+    page.click(page.el.querySelector('[aria-label^="Move Prata earlier"]')!);
     await page.done();
 
     const saved = page.lastPut();
@@ -808,7 +1169,7 @@ describe('CollectionSettingsPage', () => {
     // somewhere alphabetical is no answer to "where did it go?".
     const page = await mount({ tab: 'groups' });
     page.click(page.el.querySelector('.groups-card__head ui-button button')!);
-    const input = page.el.querySelector('.new-group__input') as HTMLInputElement;
+    const input = page.el.querySelector('.new-group .composer input') as HTMLInputElement;
     page.type(input, 'Alpha');
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     page.fixture.detectChanges();

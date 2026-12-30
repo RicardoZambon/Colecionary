@@ -26,8 +26,8 @@
 <h2 id="armazenamento">Armazenamento</h2>
 
 <pre><code>{ImageStorage:Root}/{tenantId}/{imageId}.{ext}              <span class="c"># original</span>
-{ImageStorage:Root}/{tenantId}/derived/{imageId}_thumb.webp
-{ImageStorage:Root}/{tenantId}/derived/{imageId}_display.webp</code></pre>
+{ImageStorage:Root}/{tenantId}/derived/{imageId}_thumb.v2.webp
+{ImageStorage:Root}/{tenantId}/derived/{imageId}_display.v2.webp</code></pre>
 
 <p>
   <strong>Um diretório por tenant</strong>, para que as imagens de um tenant sejam
@@ -51,6 +51,17 @@
     linha sem arquivo é imagem quebrada na tela do usuário. Tanto esse resíduo
     quanto imagens que ninguém mais referencia são recuperados pelo coletor, numa
     carência.
+  </p>
+</div>
+
+<div class="callout">
+  <span class="label">O original guardado não é o arquivo da câmera</span>
+  <p>
+    O navegador redesenha cada foto antes de enviar (veja
+    <a href="flows.html#foto">o fluxo de upload</a>). O <code>full</code> é essa
+    versão: em pé, sem dados ocultos e com até 4096 px no maior lado. Fotos
+    enviadas antes dessa mudança, e as que voltam de um arquivo de exportação,
+    continuam como estavam.
   </p>
 </div>
 
@@ -108,6 +119,19 @@
   <li>
     Formato derivado: <strong>WebP com qualidade 82</strong>
     (<code>SkiaImageDeriver</code>). Teto de decodificação de 50 megapixels.
+  </li>
+  <li>
+    <strong>A orientação EXIF é aplicada aos pixels.</strong> O celular em pé
+    grava um quadro deitado mais uma etiqueta que manda girar; o Skia decodifica
+    os pixels como estão, e o WebP sai sem EXIF. Sem o giro, a foto aparece
+    deitada em todo card e banner, enquanto o original abre certo.
+  </li>
+  <li>
+    O <code>v2</code> no nome é a <strong>revisão da derivação</strong>
+    (<code>DerivedRevision</code>). Suba-a quando o mesmo original passar a
+    derivar uma imagem diferente: o cache antigo deixa de ser lido, é derivado de
+    novo na próxima leitura e o arquivo velho é apagado
+    (<a href="decisions.html">ADR-88</a>).
   </li>
   <li>
     <strong>GIF nunca é derivado.</strong> Redimensionar decodifica o primeiro

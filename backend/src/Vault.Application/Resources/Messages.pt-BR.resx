@@ -124,6 +124,15 @@
   <data name="CopyIdsMustBeUnique" xml:space="preserve">
     <value>Os ids dos exemplares precisam ser únicos dentro de um item.</value>
   </data>
+  <data name="GroupIdsMustBeUnique" xml:space="preserve">
+    <value>Os ids dos grupos precisam ser únicos dentro de uma coleção.</value>
+  </data>
+  <data name="ItemIdsMustBeUnique" xml:space="preserve">
+    <value>Os ids dos itens precisam ser únicos dentro de uma coleção.</value>
+  </data>
+  <data name="MemberEmailsMustBeUnique" xml:space="preserve">
+    <value>Cada endereço de e-mail só pode aparecer uma vez.</value>
+  </data>
   <data name="SectionIdsMustBeUnique" xml:space="preserve">
     <value>Os ids das seções precisam ser únicos dentro de uma coleção.</value>
   </data>

@@ -9,10 +9,11 @@ namespace Vault.Application.Import;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Group, item and copy ids must match <see cref="IdRules.PublicId"/>, but rows
-/// predating that rule do not: the demo seed names a group <c>Pokémon</c> and a
-/// Store checklist names one <c>Launch era</c>, both of which use the group's
-/// display name as its id. Those collections exist in real vaults, so an import
+/// Group, item and copy ids must match <see cref="IdRules.PublicId"/>, but
+/// archives predating that rule do not: the demo seed named a group
+/// <c>Pokémon</c> and a Store checklist named one <c>Launch era</c>, both of
+/// which used the group's display name as its id. Stored rows were repaired by
+/// the <c>RepairGroupIds</c> migration; backups cannot be, so an import
 /// that simply validated the archive would refuse to restore precisely the
 /// backups most worth having.
 /// </para>
@@ -47,15 +48,12 @@ public static class PublicIdRepair
             Groups = [.. source.Groups.Select(group => group with
             {
                 Id = groupIds[group.Id],
-                // A parent that no longer exists is a dangling reference this
-                // model tolerates — but only while it is *shaped* like an id.
-                // One that is both dangling and malformed would fail validation,
-                // so the group falls back to the root it already renders at.
+                // The validator refuses a parent that is not in the collection,
+                // so a group whose parent is missing moves to the root. The
+                // alternative is losing the whole backup over one group.
                 ParentId = group.ParentId is null
                     ? null
-                    : groupIds.TryGetValue(group.ParentId, out var parent)
-                        ? parent
-                        : IdRules.PublicId().IsMatch(group.ParentId) ? group.ParentId : null,
+                    : groupIds.GetValueOrDefault(group.ParentId),
             })],
             Sections = [.. source.Sections.Select(section => section with
             {
@@ -86,6 +84,6 @@ public static class PublicIdRepair
     /// The prefix only makes a generated id legible in a database dump; nothing
     /// reads it back.
     /// </summary>
-    private static string Usable(string id, string prefix) =>
+    public static string Usable(string id, string prefix) =>
         IdRules.PublicId().IsMatch(id) ? id : $"{prefix}{Guid.NewGuid():N}"[..16];
 }

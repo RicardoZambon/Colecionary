@@ -93,6 +93,103 @@ public sealed class ImageDerivationTests : IDisposable
             $"derived {result.Bytes.Length} bytes was not smaller than {original.Length}");
     }
 
+    /// <summary>
+    /// A 40×20 JPEG, red on the left and blue on the right, tagged with an EXIF
+    /// orientation — what a phone writes when it is held upright.
+    /// </summary>
+    private static byte[] JpegWithOrientation(byte orientation)
+    {
+        using var bitmap = new SKBitmap(40, 20);
+        using var canvas = new SKCanvas(bitmap);
+        canvas.Clear(SKColors.Blue);
+        using var red = new SKPaint { Color = SKColors.Red };
+        canvas.DrawRect(new SKRect(0, 0, 20, 20), red);
+        canvas.Flush();
+        using var image = SKImage.FromBitmap(bitmap);
+        using var data = image.Encode(SKEncodedImageFormat.Jpeg, 100);
+        var jpeg = data.ToArray();
+
+        // APP1: "Exif\0\0", a big-endian TIFF header, and one IFD entry —
+        // tag 0x0112 (orientation), type SHORT, count 1.
+        byte[] exif =
+        [
+            0xFF, 0xE1, 0x00, 0x22,
+            0x45, 0x78, 0x69, 0x66, 0x00, 0x00,
+            0x4D, 0x4D, 0x00, 0x2A, 0x00, 0x00, 0x00, 0x08,
+            0x00, 0x01,
+            0x01, 0x12, 0x00, 0x03, 0x00, 0x00, 0x00, 0x01, 0x00, orientation, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00,
+        ];
+        return [.. jpeg[..2], .. exif, .. jpeg[2..]];
+    }
+
+    [Theory]
+    // Upright, mirrored, upside down, and the two a phone actually writes.
+    [InlineData(1, 40, 20, "red", "blue")]
+    [InlineData(2, 40, 20, "blue", "red")]
+    [InlineData(3, 40, 20, "blue", "red")]
+    [InlineData(4, 40, 20, "red", "blue")]
+    [InlineData(5, 20, 40, "red", "blue")]
+    [InlineData(6, 20, 40, "red", "blue")]
+    [InlineData(7, 20, 40, "blue", "red")]
+    [InlineData(8, 20, 40, "blue", "red")]
+    public void Derive_TurnsThePhotoUpright(
+        byte orientation, int width, int height, string first, string last)
+    {
+        // The rendition carries no EXIF, so the turn has to be in the pixels:
+        // nothing downstream can recover it once the tag is gone.
+        var result = _deriver.Derive(JpegWithOrientation(orientation), 400, default);
+
+        Assert.Equal(new ImageDimensions(width, height), result.Size);
+        using var decoded = SKBitmap.Decode(result.Bytes);
+        Assert.Equal((width, height), (decoded.Width, decoded.Height));
+        // First and last along the longer edge: left/right, or top/bottom.
+        Assert.Equal(first, Dominant(decoded.GetPixel(4, 4)));
+        Assert.Equal(last, Dominant(decoded.GetPixel(width - 5, height - 5)));
+
+        static string Dominant(SKColor c) => c.Red > c.Blue ? "red" : "blue";
+    }
+
+    [Fact]
+    public void Measure_AnswersTheSizeThePhotoIsShownAt()
+    {
+        Assert.Equal(new ImageDimensions(20, 40), _deriver.Measure(JpegWithOrientation(6)));
+        Assert.Equal(new ImageDimensions(40, 20), _deriver.Measure(JpegWithOrientation(3)));
+    }
+
+    [Fact]
+    public async Task Store_ReplacesARenditionCachedByAnEarlierRevision()
+    {
+        var root = Directory.CreateTempSubdirectory("vault-revision-");
+        try
+        {
+            var (tenant, image) = (Guid.NewGuid(), Guid.NewGuid());
+            var derived = Path.Combine(root.FullName, tenant.ToString("D"), FileSystemImageStore.DerivedDirectory);
+            Directory.CreateDirectory(derived);
+            var stale = Path.Combine(derived, $"{image:D}_thumb.webp");
+            var otherVariant = Path.Combine(derived, $"{image:D}_display.webp");
+            await File.WriteAllBytesAsync(stale, [1]);
+            await File.WriteAllBytesAsync(otherVariant, [1]);
+            var store = new FileSystemImageStore(root.FullName);
+
+            Assert.Null(await store.OpenDerivedAsync(tenant, image, ImageVariant.Thumb, "image/webp", default));
+
+            await store.SaveDerivedAsync(tenant, image, ImageVariant.Thumb, "image/webp", new byte[] { 2 }, default);
+
+            await using (var served = await store.OpenDerivedAsync(tenant, image, ImageVariant.Thumb, "image/webp", default))
+            {
+                Assert.Equal(2, served!.ReadByte());
+            }
+
+            Assert.False(File.Exists(stale));
+            Assert.True(File.Exists(otherVariant));
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
     [Fact]
     public void CanDerive_RefusesGif_SoAnimationSurvives()
     {
@@ -118,7 +215,7 @@ public sealed class ImageDerivationTests : IDisposable
         var originals = Path.Combine(_root, tenant.ToString("D"));
         Assert.Single(Directory.GetFiles(originals));
         Assert.True(File.Exists(
-            Path.Combine(originals, FileSystemImageStore.DerivedDirectory, $"{image:D}_thumb.webp")));
+            Path.Combine(originals, FileSystemImageStore.DerivedDirectory, $"{image:D}_thumb.{FileSystemImageStore.DerivedRevision}.webp")));
     }
 
     [Fact]

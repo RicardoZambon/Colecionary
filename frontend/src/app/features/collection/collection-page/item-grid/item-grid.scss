@@ -20,16 +20,132 @@
     border-color: var(--accent);
   }
 
-  /** Over the top-right corner, opposite the field chip. */
+  /**
+   * What is being carried. Bound in the template since the gesture existed and
+   * defined in no stylesheet until now, which is why a drag showed nothing at
+   * all: the card stayed put, no slot opened, and the only feedback was the
+   * list jumping into a new order after the drop.
+   */
+  &.dragging {
+    opacity: 0.45;
+  }
+
+  /**
+   * Where it would land. An outline rather than a shifted layout: the grid is
+   * two-dimensional, so opening a gap would reflow every card after it and the
+   * pointer would chase a moving target.
+   */
+  &.drop-target {
+    outline: var(--focus-width) solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  /**
+   * The stretched link. The anchor is the item's name, and its `::after`
+   * covers the card, so the whole tile opens the item while the thing that
+   * takes focus and carries the accessible name is a real `<a>` sitting in the
+   * reading order where the name is.
+   *
+   * `z-index: 1` puts the cover above the artwork, and everything that has to
+   * be reachable in its own right sits at 2: `&__pick`, `ui-reorder` — a
+   * control drawn on top of a link has to be *reachable* on top of it too, or
+   * ticking a card would navigate instead of selecting — and the two elements
+   * that carry a hint.
+   *
+   * The hints are the part that was missed. An inset-0 pseudo-element paints
+   * above every statically positioned descendant whatever the DOM order, so
+   * `elementFromPoint` over the value, over the field chip and over the
+   * condition badge all returned the anchor, and their `title` never appeared:
+   * on a grid where every card reads `≈ R$20.00`, the one sentence that
+   * explains the `≈` — nobody estimated this, so we are showing what you paid —
+   * was unreachable, while the identical tooltip worked in the list view. Two
+   * small boxes therefore no longer open the card, which is the same trade the
+   * list view already makes.
+   */
+  &__link {
+    color: inherit;
+    text-decoration: none;
+
+    &::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+    }
+
+    /* The ring belongs on the name, not on the invisible cover: an outline on
+       an inset-0 pseudo-element traces the card's edge, which reads as the
+       card being selected rather than the link being focused. */
+    &:focus-visible {
+      outline: var(--focus-width) solid var(--accent);
+      outline-offset: var(--focus-offset);
+      border-radius: 3px;
+    }
+  }
+
+  /**
+   * The reorder arrows move to the bottom of the card, out of the pick's corner.
+   *
+   * `ui-reorder` defaults to `top: 8px; right: 10px` — which is where
+   * `&__pick` also sits. Two controls in one corner: the checkbox is drawn on
+   * top, and below `$bp-lg` its 44px tap pseudo-element covers the arrows
+   * completely, so pressing "move later" on a card in a manually ordered group
+   * selected the item instead. Raising the arrows' z-index would not help,
+   * because the problem is the *target*, not the paint order — the only real
+   * fix is for them not to share the corner.
+   *
+   * Bottom rather than left: the top-left already carries the field chip, and
+   * the card's foot is the one edge with nothing on it.
+   */
+  ui-reorder {
+    top: auto;
+    bottom: var(--sp-2);
+    right: var(--sp-2);
+    /* Above the stretched link's cover by declaration rather than by DOM order,
+       so moving the template around cannot silently break it. */
+    z-index: 2;
+  }
+
+  /**
+   * Over the top-right corner, opposite the field chip.
+   *
+   * A real `<label>` wrapping the box, and that is load-bearing. `ui-checkbox`
+   * grows its 44px target with a pseudo-element on its own host
+   * (`styles.scss`) — but a pseudo-element's hit test resolves to the element
+   * that owns it, and the host is not the control, so a press landing on that
+   * target reached a `<ui-checkbox>` with no handler and did nothing at all.
+   * Implicit label association is what turns it into a press of the input,
+   * because the input is a descendant.
+   *
+   * The other half is that `ui-card` computes `overflow: hidden`, so a 44px
+   * target centred 8px in from two edges had its outer halves clipped away and
+   * measured ~30px. Below the breakpoint the label takes the whole 44px box
+   * flush in the corner — where the card has nothing to clip — and centres the
+   * 15px paint inside it. The paint stays 15px because that is the size the
+   * table's density needs, and the chrome moves to the inner box so the target
+   * does not become a 44px panel square over the artwork.
+   */
   &__pick {
     position: absolute;
     top: var(--sp-2);
     right: var(--sp-2);
     z-index: 2;
-    display: flex;
-    padding: 2px;
-    border-radius: var(--radius);
-    background: var(--panel);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+
+    ui-checkbox {
+      padding: 2px;
+      border-radius: var(--radius);
+      background: var(--panel);
+    }
+
+    @include upto($bp-lg) {
+      top: 0;
+      right: 0;
+      width: var(--tap);
+      height: var(--tap);
+    }
   }
 
   &__img {
@@ -76,12 +192,16 @@
     opacity: 0.45;
   }
 
-  /** The value the list is ordered by, so it needn't be repeated in the name. */
+  /**
+   * The value the list is ordered by, so it needn't be repeated in the name.
+   * `z-index: 2` rather than 1: it carries the "Field: value" tooltip, and at 1
+   * it tied with the link's cover and lost on DOM order.
+   */
   &__img ui-badge {
     position: absolute;
     top: 7px;
     left: 7px;
-    z-index: 1;
+    z-index: 2;
     background: var(--panel);
     text-transform: none;
     font-size: 10px;
@@ -101,11 +221,16 @@
 
   &__meta {
     font-size: 11.5px;
-    color: var(--muted);
+    /* The year and the group are data, not decoration. --muted is deliberately
+       below AA (see _themes.scss); the secondary *type* layer is
+       --muted-strong. */
+    color: var(--muted-strong);
   }
 
+  /* Type, so the type tier: the raw --accent2 is a fill at 3:1 and measures
+     3.83:1 as small text on Paperwhite's ground. */
   &__copies {
-    color: var(--accent2);
+    color: var(--accent2-strong);
     font-weight: 600;
   }
 
@@ -116,10 +241,16 @@
     margin-top: 2px;
   }
 
+  /**
+   * Above the link's cover, so the `title` explaining a `≈` value is hoverable.
+   * Not `pointer-events: none`, which would remove the hover the tooltip needs.
+   */
   &__value {
+    position: relative;
+    z-index: 2;
     font-size: 13px;
     font-weight: 700;
-    color: var(--accent2);
+    color: var(--accent2-strong);
   }
 }
 
@@ -129,11 +260,11 @@
   display: grid;
   place-items: center;
   font-size: 12.5px;
-  color: var(--muted);
+  color: var(--muted-strong);
   min-height: 180px;
 
   &:hover {
-    color: var(--accent);
+    color: var(--accent-strong);
     border-color: var(--accent);
     text-decoration: none;
   }

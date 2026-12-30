@@ -42,6 +42,7 @@
     <tr><td class="nowrap"><code>/c/:cid/items/new</code></td><td><code>ItemFormPage</code></td><td>Novo item; <code>?g=</code> e <code>?s=</code> decidem em que grupo e sob que separador ele nasce</td></tr>
     <tr><td class="nowrap"><code>/c/:cid/items/:itemId</code></td><td><code>ItemPage</code></td><td>Detalhe, galeria, cópias, navegação ←/→ entre vizinhos</td></tr>
     <tr><td class="nowrap"><code>/c/:cid/items/:itemId/edit</code></td><td><code>ItemFormPage</code></td><td>Mesmo componente, modo edição</td></tr>
+    <tr><td class="nowrap"><code>**</code></td><td><code>NotFound</code></td><td>Endereço que o app não soube abrir. É <strong>filho do <code>Shell</code></strong>, e uma página em vez de um <code>redirectTo: 'dashboard'</code>: o redirecionamento reescrevia a barra de endereços, então a navegação parecia ter funcionado e a URL original não sobrava nem para tentar de novo. Sendo filho do <code>Shell</code>, herda o <code>authGuard</code> — uma URL desconhecida alcançada sem sessão vai para o login em vez de anunciar quais caminhos não existem (ADR-77)</td></tr>
   </tbody>
 </table>
 </div>
@@ -57,16 +58,30 @@
 </p>
 
 <p>
-  As duas rotas do formulário de item — <code>items/new</code> e
-  <code>items/:itemId/edit</code> — carregam <code>canDeactivate:
-  [unsavedItemGuard]</code>. É o mesmo componente nas duas, e os rascunhos vivem
-  em signals dele: sair da página <strong>era</strong> destruí-los sem toast e sem
-  undo, numa tela a um clique de qualquer coleção da sidebar. O guard chama
-  <code>ItemFormPage.canLeave()</code>, que usa o <code>confirm()</code> nativo do
-  navegador e não o <code>ui-dialog</code> — <code>CanDeactivate</code> tem de
-  responder de forma síncrona, e a alternativa era estacionar meia navegação
-  dentro do estado do componente cuja única função é não perder dados
-  (<a href="decisions.html">ADR-59</a>).
+  Três rotas são guardadas <em>na saída</em>. As duas do formulário de item —
+  <code>items/new</code> e <code>items/:itemId/edit</code> — carregam
+  <code>canDeactivate: [unsavedItemGuard]</code>, e
+  <code>c/:collectionId/settings</code> carrega
+  <code>[unsavedCollectionGuard]</code>: aquela página faz autosave, então
+  normalmente não tem nada a segurar, mas a faixa de conflito
+  (<a href="decisions.html">ADR-83</a>) <strong>desarma o autosave de
+  propósito</strong> — e sair enquanto ela estava de pé descartava toda edição
+  feita desde que ela apareceu (<a href="decisions.html">ADR-85</a>). Esse guard
+  pergunta só quando há o que perder: página limpa sai calada, debounce pendente
+  é gravado em vez de questionado.
+</p>
+
+<p>
+  Sobre as duas do formulário de item: é o mesmo componente nas duas, e os
+  rascunhos vivem em signals dele — sair da página <strong>era</strong>
+  destruí-los sem toast e sem undo, numa tela a um clique de qualquer coleção da
+  sidebar (<a href="decisions.html">ADR-59</a>). O guard chama
+  <code>ItemFormPage.confirmLeave()</code>, que devolve a <code>Promise</code> do
+  <code>ConfirmService.ask()</code>: o <code>ui-dialog</code> pode dizer nos
+  botões o que cada um faz, coisa que o <code>confirm()</code> do navegador não
+  pode, e nada fica meio-feito enquanto ele espera — o router simplesmente
+  aguarda a promise, porque <code>CanDeactivateFn</code> devolve
+  <code>MaybeAsync&lt;GuardResult&gt;</code>.
 </p>
 
 <h2 id="shell">A casca responsiva</h2>
@@ -144,14 +159,32 @@
       <td><code>nav-focus.ts</code></td>
       <td><code>layout/</code></td>
       <td>Dois ids (<code>NAV_TOGGLE_ID</code>, <code>NAV_DRAWER_ID</code>) e
-          <code>focusNavToggle(doc)</code> — o contrato mínimo entre três
-          componentes que não podem trocar <code>ElementRef</code></td>
+          <code>focusNavToggle(doc, injector)</code> — o contrato mínimo entre
+          três componentes que não podem trocar <code>ElementRef</code>. O
+          <code>injector</code> existe porque a função foca por
+          <code>afterNextRender</code>: <code>.focus()</code> dentro de uma
+          subárvore <code>inert</code> é ignorado em silêncio, e enquanto a
+          gaveta está aberta o topbar — onde vive esse botão — <em>é</em>
+          inert. Um handler que fecha e foca no mesmo turno roda antes do
+          binding que levanta o <code>inert</code>, e o foco cai em
+          <code>&lt;body&gt;</code> — de onde o Escape do <code>Shell</code>
+          também deixa de ser ouvido</td>
     </tr>
     <tr>
       <td>Scrim</td>
       <td><code>Shell</code></td>
       <td>Um <code>&lt;button&gt;</code> real, renderizado só com a gaveta
-          aberta, com <code>aria-label</code> e <code>aria-controls</code></td>
+          aberta, com <code>aria-label</code> e <code>aria-controls</code>. Vem
+          <strong>antes</strong> da gaveta na ordem do DOM, para ser uma
+          barreira na borda do documento e não uma parada de Tab <em>entre</em>
+          a nav e a página. E a contenção de verdade é o
+          <code>[inert]</code> + <code>aria-hidden</code> que o
+          <code>Shell</code> põe em <code>&lt;app-topbar&gt;</code> e
+          <code>&lt;main&gt;</code> enquanto <code>navModal()</code>: a gaveta
+          é apresentada modalmente mas não é um <code>ui-dialog</code>, então
+          não herda trap de foco nenhum, e sem isso o Tab saía da nav, passava
+          pelo scrim e entrava num formulário atrás dele que o usuário já não
+          conseguia ver</td>
     </tr>
   </tbody>
 </table>
@@ -296,15 +329,61 @@
           local a partir da resposta. Também
           <code>loadError</code>/<code>retrying</code>/<code>retryLoad()</code>
           (ver <a href="#carga">os três estados da casca</a>) e
-          <code>syncState</code>/<code>syncStatusKey</code> derivados. Guarda
+          <code>syncState</code>/<code>syncStatusKey</code>/<code>syncIcon</code>/<code>syncNeedsAttention</code>
+          derivados — o ícone vive aqui e não no template da sidebar porque o
+          topbar pinta o mesmo sinal no telefone, onde a sidebar é uma gaveta
+          fechada, e duas superfícies escolhendo cada uma o seu ícone para o
+          mesmo estado é como elas passam a discordar. Guarda
           ainda <strong>quais coleções têm escrita em voo</strong>: no máximo
           uma por coleção (<code>exclusive</code>), lida pela UI através de
-          <code>saving(id)</code></td>
+          <code>saving(id)</code>. <code>refreshCollection(id)</code> relê
+          <em>uma</em> coleção e só o token dela — é o que permite reafirmar um
+          save recusado sem recarregar o acervo e, com isso, sem jogar o rascunho
+          fora (<a href="decisions.html">ADR-85</a>). E tem <code>reset()</code>, registrado em
+          <code>SessionReset</code> no construtor: sem ele, entrar como outra
+          pessoa no mesmo tab mostrava o acervo da conta anterior, porque
+          <code>ensureLoaded()</code> retorna na primeira linha enquanto
+          <code>loaded</code> é <code>true</code> (ADR-76)</td>
     </tr>
     <tr>
       <td><code>AuthService</code></td>
       <td>Sessão JWT em <code>localStorage['vault.auth']</code></td>
-      <td>Interceptor anexa o bearer e desloga em 401 no meio da sessão</td>
+      <td>Interceptor anexa o bearer e desloga em 401 no meio da sessão. Os dois
+          fins de sessão são distintos de propósito: <code>logout()</code> é
+          escolha e não diz nada; <code>sessionExpired()</code> leva
+          <code>returnUrl</code> (para o login voltar ao item ou à coleção em
+          que a pessoa estava, e não ao painel) e <code>expired=1</code>, que é
+          a única coisa que permite ao cartão de login <em>dizer</em> o que
+          aconteceu — o <code>errorInterceptor</code> exclui 401 na premissa de
+          que “401 é do authInterceptor”, e enquanto este não falava, um timeout
+          de sessão era a única falha HTTP do app sem repórter. Ambos chamam
+          <code>SessionReset.run()</code> antes de navegar</td>
+    </tr>
+    <tr>
+      <td><code>SessionReset</code></td>
+      <td>A lista do que se joga fora quando a sessão termina</td>
+      <td>Em <code>core/auth/</code> e <strong>sem dependência nenhuma</strong>.
+          Cada store se registra no próprio construtor e
+          <code>AuthService</code> injeta só este — assim <code>core/auth</code>
+          não passa a depender de <code>core/state</code>, e injetá-lo não custa
+          nada aos testes, onde injetar <code>VaultStore</code> arrastaria
+          <code>VaultApi</code> e <code>HttpClient</code> para o TestBed de tudo
+          que toca sign-out. <code>run()</code> é síncrono (o chamador navega em
+          seguida) e um handler que estoura não interrompe os outros: meio app
+          limpo é o defeito que isto existe para evitar. Ver ADR-76</td>
+    </tr>
+    <tr>
+      <td><code>NewCollectionAction</code></td>
+      <td>“Criar coleção”, como um comportamento e não como um botão</td>
+      <td>Em <code>layout/</code>, porque são três as superfícies que oferecem o
+          gesto — a ação do cabeçalho do painel, o estado vazio dele e o
+          cabeçalho de COLEÇÕES na sidebar — depois que a única que existia era
+          um tile tracejado no <em>fim</em> da grade. Três cópias de uma
+          <em>escrita</em>, cada uma com o seu catch e o seu toast, seriam três
+          chances de errar o tratamento da falha. <code>pending</code> é o que
+          faz disto um serviço e não uma função: duas dessas superfícies podem
+          estar na tela juntas, e sem um flag compartilhado um clique em cada
+          cria duas coleções que ninguém pediu</td>
     </tr>
     <tr>
       <td><code>ThemeService</code></td>
@@ -334,14 +413,20 @@
     <tr>
       <td><code>PhotoUploadService</code></td>
       <td>Fila sequencial de uploads com progresso</td>
-      <td>Limite de 5 MB, espelhando <code>ImageService.MaxBytes</code></td>
+      <td>Não confere tamanho: <code>ImagesApi</code> reduz a foto com o
+          <code>PhotoPreparer</code> e recusa só o que não couber em 5 MB</td>
     </tr>
     <tr>
       <td><code>ConflictService</code></td>
       <td>A recusa de escrita mais recente</td>
       <td>Levantado por <code>VaultStore.guard</code> em <em>um</em> lugar: sete
           pontos salvam coleção ou item, e um conflito que um deles esquecesse de
-          exibir é um save que o usuário acredita ter acontecido</td>
+          exibir é um save que o usuário acredita ter acontecido. O
+          <code>pending</code> é <em>computado</em>: <code>claim(id)</code> deixa
+          a página de ajustes assumir a voz da própria coleção enquanto mostra a
+          faixa dela, porque dois alertas para um evento são duas coisas a
+          responder e responder uma deixava a outra contradizendo-a
+          (<a href="decisions.html">ADR-85</a>)</td>
     </tr>
     <tr>
       <td><code>ToastService</code></td>
@@ -479,6 +564,12 @@
     “Excluir” em massa e “Salvar item” param de se oferecer enquanto a escrita
     corre (<a href="decisions.html">ADR-64</a>).
   </p>
+  <p>
+    A ordem manual pendente é gravada na coleção <strong>a que pertence</strong>,
+    não na que está na tela. O roteador reaproveita a página entre coleções, então
+    quem arrasta um item e abre outra coleção em seguida já está nela quando o
+    <em>debounce</em> dispara. Comparar as duas descartava o arraste em silêncio.
+  </p>
 </div>
 
 <div class="callout danger">
@@ -536,6 +627,8 @@
     <tr><td>Skeleton</td><td class="nowrap"><code>ui-skeleton</code></td><td>A única coisa no app autorizada a cintilar, e só dentro de <code>motion-safe</code>. Essa restrição <em>é</em> o componente: três das superfícies mais importantes (cards do painel, do store, de grupo) desenhavam hachura diagonal onde faltava foto, e uma hachura é indistinguível de um shimmer — então uma coleção pronta sem capa parecia permanentemente no meio de um fetch. O app agora diz exatamente uma de duas coisas: <em>isto ainda está chegando</em> (skeleton) ou <em>não tem nada aqui</em> (<code>ui-empty</code>, o placeholder plano do <code>ui-image-slot</code>). É <code>aria-hidden</code> e sem nome: quem carrega é a <em>região</em>, que possui o <code>aria-busy</code> e o anúncio</td></tr>
     <tr><td>Date input</td><td class="nowrap"><code>ui-date-input</code></td><td>Um <code>&lt;input type="date"&gt;</code> nu segue a locale do <strong>navegador</strong>, não a do documento: um Chrome em locale inglês mostrava <code>mm/dd/yyyy</code> dentro de uma UI em português, o que <strong>não falha — grava a data errada</strong>, e data de aquisição é justamente o campo que ninguém relê. Duas defesas, porque uma não basta: <code>lang</code> bindado a <code>I18nService.current()</code> (o Chromium honra; Firefox e Safari pegam a locale do SO) e <strong>a ordem esperada impressa sob o campo</strong>, derivada de <code>Intl.DateTimeFormat</code> e ligada por <code>aria-describedby</code>, que é a parte que vale em qualquer navegador. O model é sempre ISO <code>yyyy-MM-dd</code>; <code>''</code> é “sem data”, então um campo limpo faz round-trip como o <code>null</code> da API sem este componente conhecer <code>null</code></td></tr>
     <tr><td>Conflict notice</td><td class="nowrap"><code>app-conflict-notice</code></td><td>Vive em <code>layout/</code>, não em <code>shared/ui</code>: é um outlet específico do app, não um elemento reutilizável</td></tr>
+    <tr><td>Language picker</td><td class="nowrap"><code>app-lang-picker</code></td><td>Também em <code>layout/</code>, pelo mesmo motivo. Estava escrito inline no <code>topbar.html</code>, o que o punha <em>dentro</em> do <code>Shell</code> — e <code>/login</code> e <code>/setup</code> são renderizados fora dele. As duas primeiras telas que um usuário encontra, uma delas um wizard de onze campos, eram justamente as duas sem como trocar de idioma: um navegador reportando <code>en-US</code> ganhava inglês e não podia corrigir até depois de entrar. Agora é renderizado nas três</td></tr>
+    <tr><td>Not found</td><td class="nowrap"><code>app-not-found</code></td><td>A rota <code>**</code>, desenhada com <code>ui-empty</code>: título, ícone, a URL que falhou nomeada no corpo e dois botões reais</td></tr>
   </tbody>
 </table>
 </div>
@@ -626,7 +719,7 @@
         campo numa tela e não na seguinte —, <code>fieldsInScope</code> /
         <code>itemFields</code> / <code>copyFields</code>, <code>sortFor</code>, <code>resolveGroupId</code>, e agora <code>canReparent</code> — a regra inteira de “este grupo pode morar aqui?” num lugar só. <code>subtreeIds</code> ganhou guarda de ciclo (<code>Set</code> de visitados): <code>parentId</code> não carrega chave estrangeira, então um nó apontando para o próprio descendente é representável, e a caminhada sem guarda recursiona até a pilha acabar. <code>canReparent</code> depende dela terminar — é o que torna a pergunta do seletor respondível num grafo já quebrado</td></tr>
     <tr><td><code>group-stats.util.ts</code></td><td>Toda aritmética de possuído/faltante/percentual, e o rollup contra <code>target</code></td></tr>
-    <tr><td><code>browse.util.ts</code></td><td><code>visibleItems</code>, <code>neighbours</code> e <code>matchesQuery</code> — a lista visível, quem vem a seguir, e se um item responde a uma busca. A busca era só o nome, que era o default errado para a consulta mais frequente do app: um catalogador digita um número de catálogo, e número de catálogo é precisamente um campo custom — o único lugar onde a busca antiga não olhava. Agora olha nome, descrição, tags e o <em>valor</em> de todo campo custom — do item <em>e</em> de cada cópia, porque achar um item por algo que só um exemplar dele carrega (um número de lacre, uma assinatura) é o motivo inteiro de o escopo por cópia existir. O que a busca devolve continua sendo o <strong>item</strong>: não há tela que liste cópias, então uma resposta mais estreita seria uma que o app não sabe mostrar. <strong>Nomes de campo não são buscados</strong>: um grupo que declara “Número” faria todo item dele casar com “num”</td></tr>
+    <tr><td><code>browse.util.ts</code></td><td><code>visibleItems</code>, <code>neighbours</code> e <code>matchesQuery</code> — a lista visível, quem vem a seguir, e se um item responde a uma busca. A busca era só o nome, que era o default errado para a consulta mais frequente do app: um catalogador digita um número de catálogo, e número de catálogo é precisamente um campo custom — o único lugar onde a busca antiga não olhava. Agora olha nome, descrição, tags e o <em>valor</em> de todo campo custom — do item <em>e</em> de cada cópia, porque achar um item por algo que só um exemplar dele carrega (um número de lacre, uma assinatura) é o motivo inteiro de o escopo por cópia existir. O que a busca devolve continua sendo o <strong>item</strong>: não há tela que liste cópias, então uma resposta mais estreita seria uma que o app não sabe mostrar. <strong>Nomes de campo não são buscados</strong>: um grupo que declara “Número” faria todo item dele casar com “num”. A comparação <strong>ignora acentos e maiúsculas</strong> dos dois lados (<code>foldText</code>, em <code>text.util.ts</code>): “pokemon” acha “Pokémon”</td></tr>
     <tr><td><code>tree-keyboard.ts</code></td><td>Não é util puro (mexe em foco), mas é a mesma barganha: o padrão de teclado de árvore ARIA que o mapa da coleção e o seletor das configurações compartilham</td></tr>
     <tr><td><code>sections.util.ts</code></td><td><code>sectionsOf</code> (ordem do array, <strong>nunca</strong> alfabética), <code>sectionRank</code>, <code>resolveSectionId</code>, <code>chunkBySection</code></td></tr>
     <tr><td><code>focal.util.ts</code></td><td><code>focalToPosition</code>, <code>clampFocal</code>, <code>focalFromPoint</code></td></tr>
@@ -658,8 +751,11 @@
     <tr><td><code>collection-page/item-selection.ts</code></td><td>Quais linhas uma ação em massa atinge. <code>selectedIn</code>, <code>toggle</code>, <code>extendTo</code>, <code>setAll</code> e os três predicados do cabeçalho tri-estado. <strong>O conjunto nunca é podado</strong>: todo leitor cruza com o que está visível, então estreitar um filtro esconde parte da seleção sem destruí-la — e, muito mais importante, <em>nenhuma ação alcança uma linha que o usuário não vê</em>, porque a interseção é a única lista que qualquer uma delas recebe. O âncora do intervalo é guardado como <strong>id</strong>, não índice (índices se movem no primeiro filtro), e o intervalo em si é calculado por posição na lista plana visível — o que define bem um intervalo que cruza um cabeçalho de faixa: é a corrida de linhas que o leitor vê entre as duas. Um âncora que saiu de vista degrada para um toggle simples</td></tr>
     <tr><td><code>collection-page/bulk-patch.ts</code></td><td><code>BulkPatch</code>, <code>applyBulkPatch</code>, <code>removeItems</code>, <code>isEmptyPatch</code>, <code>distinctValues</code>. O critério do que é editável em massa é “um valor cujo significado não depende do item em que cai”: grupo, seção, ano, valor, campo custom, uma tag, e o <code>status</code> de uma cópia. Condição, preço, valor, data e notas de <em>cópia</em> falham no critério — uma cópia é um objeto físico com identidade própria, e “definir a condição de 40 itens” teria de escolher uma cópia por item, o que “a primeira” não é um conceito deste modelo. <code>status</code> é a exceção justamente por ser idempotente por cópia: toda cópia de todo item selecionado recebe. <strong>Presença significa “tocado”</strong>: chave ausente é deixada em paz, chave presente é aplicada, <em>string vazia incluída</em> — é o que torna limpar possível. Retorna um array do mesmo tamanho <strong>na mesma ordem</strong>, porque ordem manual é a ordem do array e reordenar aqui reescreveria em silêncio um arranjo feito à mão</td></tr>
     <tr><td><code>csv-import/csv-import.ts</code></td><td><code>planCsvImport</code> e <code>applyCsvImport</code> — ler uma planilha e escrevê-la, deliberadamente separadas por um <code>CsvImportPlan</code> (<a href="decisions.html">ADR-67</a>). O plano carrega linhas resolvidas, issues por número de linha, grupos e campos a criar (sempre com <code>scope: 'item'</code> — o arquivo é a tabela de itens, e uma coluna dela descreve o item), e as três contagens. Nada aqui muta a coleção: a árvore de grupos é clonada antes que uma linha possa acrescentar a ela, e duas linhas que nomeiam o mesmo grupo faltante compartilham o que a primeira criou. Uma issue carrega <strong>chave</strong> de mensagem, nunca a frase — o util não tem injector. <code>applyCsvImport</code> mantém itens atualizados na <em>posição</em> deles (a ordem manual é a ordem do array) e acrescenta as criações no fim, em ordem de arquivo</td></tr>
+    <tr><td><code>csv-import/csv-export.ts</code></td><td><code>exportItems</code> — a coleção como planilha, com as colunas que a importação lê — e <code>exportFileName</code></td></tr>
+    <tr><td><code>csv-import/csv-format.ts</code></td><td>Como a planilha escreve cada coisa: caminho de grupo, seção, tags, campo custom. A exportação escreve e a importação lê por <strong>este arquivo só</strong>, então nenhuma muda uma grafia sem a outra</td></tr>
     <tr><td><code>collection-page/column-prefs.ts</code></td><td>Quais colunas de campo a tabela esconde, em <code>localStorage['vault.cols.&lt;coleção&gt;.&lt;grupo&gt;']</code>. <strong>Guarda os nomes ocultos, nunca os visíveis</strong>: um campo declarado na semana que vem fica visível por default — guardar o conjunto visível esconderia toda coluna nova de quem já abriu o seletor. Chaveado por coleção <em>e</em> por grupo, porque o conjunto de campos é por grupo. Toda leitura e escrita é dentro de <code>try</code>: <code>localStorage</code> lança de saída no modo privado do Safari, e uma preferência perdida não pode levar a página com ela (<a href="decisions.html">ADR-47</a>)</td></tr>
-    <tr><td><code>item-form-page/unsaved-item.guard.ts</code></td><td><code>unsavedItemGuard</code>, um <code>CanDeactivateFn</code>. O que ele precisa do componente é declarado como <strong>forma estrutural</strong> (<code>interface HasUnsavedCheck { canLeave(): boolean }</code>) e não como import: <code>app.routes.ts</code> é avaliado no load do módulo, então um guard que importasse <code>ItemFormPage</code> arrastaria o formulário inteiro, o photo manager e os pipes para o bundle inicial e desfaria o <code>loadComponent</code> em silêncio</td></tr>
+    <tr><td><code>item-form-page/unsaved-item.guard.ts</code></td><td><code>unsavedItemGuard</code>, um <code>CanDeactivateFn</code>. O que ele precisa do componente é declarado como <strong>forma estrutural</strong> (<code>interface HasUnsavedCheck { confirmLeave(): boolean | Promise&lt;boolean&gt; }</code>) e não como import: <code>app.routes.ts</code> é avaliado no load do módulo, então um guard que importasse <code>ItemFormPage</code> arrastaria o formulário inteiro, o photo manager e os pipes para o bundle inicial e desfaria o <code>loadComponent</code> em silêncio</td></tr>
+    <tr><td><code>collection-settings-page/unsaved-collection.guard.ts</code></td><td><code>unsavedCollectionGuard</code>, na mesma forma estrutural (<code>interface HasUnsavedCheck { confirmLeave(): boolean | Promise&lt;boolean&gt; }</code>) e pela mesma razão. A resposta pode ser uma <code>Promise</code> — <code>CanDeactivateFn</code> devolve <code>MaybeAsync&lt;GuardResult&gt;</code> —, então a página consegue esvaziar o debounce e só então pôr um <code>ui-dialog</code> de verdade na frente do usuário, com a consequência escrita nos botões</td></tr>
     <tr><td><code>browse-params.ts</code> → <code>nextSortFor</code></td><td>A ordenação que um clique num cabeçalho de coluna pede. Compara contra a ordem <strong>efetiva</strong> (o override da URL, ou a ordem declarada do grupo, ou o default) e não contra o override sozinho — é o que faz o primeiro clique na coluna por que o grupo <em>já</em> ordena <em>inverter</em>, em vez de parecer não fazer nada. Sempre devolve uma ordenação, nunca <code>null</code>: “clique na coluna em que você já está para voltar ao default do grupo” não é um gesto que alguém adivinharia. Dinheiro abre em <code>desc</code> (a pergunta que uma coluna de valor responde é “qual é o caro”), o resto em <code>asc</code></td></tr>
   </tbody>
 </table>
@@ -866,6 +962,14 @@
   a ordem pré-arraste como se o usuário a tivesse desfeito. Numa recusa o diálogo
   <em>fica aberto</em>, com o texto colado onde estava. O caminho inteiro está em
   <a href="flows.html#csv">Fluxos · 16</a>.
+</p>
+
+<h3>Exportar uma planilha</h3>
+
+<p>
+  <em>Exportar</em> fica ao lado de <em>Importar</em>, fora do bloco de quem pode
+  editar: levar uma cópia do que já se lê não muda nada. Some numa coleção sem
+  itens. O caminho está em <a href="flows.html#csv-export">Fluxos · 17</a>.
 </p>
 
 <h3>A barra em massa</h3>
@@ -1505,6 +1609,85 @@
     <tr><td>Contagem de backup</td><td>“25 items” fixo</td><td>Calculado ao vivo</td><td>Idem</td></tr>
   </tbody>
 </table>
+</div>
+
+<h2 id="usabilidade">A rodada de usabilidade: quatro mecanismos que vale conhecer</h2>
+
+<p>
+  Uma auditoria de UI/UX levantou 121 defeitos e a correção deles introduziu
+  quatro mecanismos que não são óbvios ao ler um template. Cada um existe porque
+  a alternativa era pedir que 32 pontos de chamada lembrassem de algo.
+</p>
+
+<h3>O rótulo associa por aninhamento</h3>
+
+<p>
+  O <code>ui-field</code> cria o id, aponta o próprio <code>label[for]</code>
+  para ele e o entrega pelo <em>element injector</em>
+  (<code>UI_FIELD_OWNER</code>). O element injector segue o template onde o
+  controle foi <strong>escrito</strong>, não onde ele é projetado — então a
+  associação existe porque os dois estão aninhados, e nenhum ponto de chamada
+  passa nada. Antes disso o <code>&lt;label&gt;</code> não tinha
+  <code>for</code> e nenhum componente aceitava <code>id</code>: não era um
+  esquecimento, era <em>impossível de consertar de fora</em>. O
+  <code>claimId()</code> entrega o id uma vez só; um segundo controle no mesmo
+  campo cai no id próprio, porque dois elementos com o mesmo id tornam ambíguo
+  também o <em>primeiro</em> rótulo. ADR-78.
+</p>
+
+<h3>Um card clicável é uma âncora esticada</h3>
+
+<p>
+  O <code>ui-card</code> é um <code>&lt;div&gt;</code>, então
+  <code>[routerLink]</code> no host dá um alvo de clique sem foco, sem role, sem
+  nome e sem tecla. O padrão é um <code>&lt;a&gt;</code> real <em>dentro</em> do
+  card, no lugar onde o nome é lido, com um <code>::after</code>
+  <code>inset: 0</code> em <code>z-index: 1</code> cobrindo o card — o card
+  segue clicável de ponta a ponta e o que toma foco é a âncora. Um controle
+  desenhado por cima (o checkbox de seleção) fica em <code>z-index: 2</code>,
+  senão marcar um card navega. O <code>card.spec.ts</code> reprova a volta do
+  padrão antigo. ADR-79.
+</p>
+
+<h3><code>data-tap-ok</code>: a pintura pequena declara o alvo grande</h3>
+
+<p>
+  A regra 17 permite crescer o <em>alvo</em> com pseudo-elemento onde a caixa
+  visual não pode crescer. Um pseudo-elemento é invisível para
+  <code>getBoundingClientRect</code>, então uma medição automática acusa
+  exatamente os controles corretos. Quem faz essa troca carrega
+  <code>data-tap-ok</code> — uma afirmação explícita e grepável ao lado do
+  controle, em vez de uma isenção escondida numa lista de seletores dentro do
+  script. ADR-81.
+</p>
+
+<h3>A fronteira da sessão</h3>
+
+<p>
+  <code>VaultStore.reset()</code> limpa tudo que o store guarda, e o
+  <code>AuthService</code> o chama nos <strong>dois</strong> fins de sessão por
+  um registro sem dependências (<code>SessionReset</code>), para que
+  <code>core/auth</code> não ganhe uma aresta para <code>core/state</code>.
+  Sem isso, entrar é uma <em>navegação</em> e não um carregamento de página, e o
+  <code>ensureLoaded()</code> começa com <code>if (this.loaded()) return;</code>
+  — medido no navegador: uma re-entrada como outro usuário não emitia
+  <code>GET /collections</code> nenhum, e o painel do segundo mostrava as
+  coleções do primeiro. ADR-76.
+</p>
+
+<div class="note">
+  <p>
+    <strong>O que a auditoria ensinou sobre verificação.</strong> Os quatro
+    defeitos mais caros da rodada passaram pelas 885 asserções unitárias, pelas
+    duas passagens de idioma e pelo <code>verify:browser</code> de então, todos
+    verdes — e não por descuido, mas por cegueira estrutural: jsdom não calcula
+    nome acessível nem contraste, o <code>themes.spec.ts</code> prende a paleta e
+    não o uso, e como <code>.main</code> carrega <code>overflow-y: auto</code> o
+    <code>overflow-x</code> computa <code>auto</code> e a região principal
+    absorve qualquer transbordo interno. A lição está na matriz em
+    <a href="testing.html">Testes</a>: prenda a <em>classe</em> do defeito, não
+    a instância.
+  </p>
 </div>
 
 <div class="pagenav"></div>

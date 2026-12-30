@@ -2,9 +2,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 
 import { ImagesApi } from '../api/images-api';
 import { I18nService } from '../i18n/i18n.service';
-
-/** Mirrors `ImageService.MaxBytes` on the server. */
-export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+import { looksLikePhoto } from '../utils/photo.util';
 
 /** One file's journey, from picked to stored. */
 export interface PhotoUpload {
@@ -59,6 +57,9 @@ export class PhotoUploadService {
    * One file failing never stops the rest. The others were picked deliberately
    * too, and a half-finished batch that reports what broke beats one that
    * abandons six photos because the third was a PDF.
+   *
+   * Size is not checked here: `ImagesApi` makes a large photo smaller, and
+   * reports the few it cannot.
    */
   async add(files: readonly File[], remaining: number): Promise<string[]> {
     const accepted: File[] = [];
@@ -68,12 +69,8 @@ export class PhotoUploadService {
         this.reject(file, this.i18n.t('upload.error.tooMany'));
         continue;
       }
-      if (!file.type.startsWith('image/')) {
+      if (!looksLikePhoto(file)) {
         this.reject(file, this.i18n.t('upload.error.notAnImage'));
-        continue;
-      }
-      if (file.size > MAX_UPLOAD_BYTES) {
-        this.reject(file, this.i18n.t('upload.error.tooLarge'));
         continue;
       }
       accepted.push(file);

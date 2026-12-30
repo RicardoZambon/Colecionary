@@ -122,8 +122,11 @@ public sealed class FileSystemImageStoreTests : IDisposable
 
         await store.DeleteAsync(tenant, doomed, "image/png", default);
 
-        Assert.NotNull(await store.OpenReadAsync(tenant, neighbour, "image/png", default));
-        Assert.NotNull(await store.OpenDerivedAsync(tenant, neighbour, ImageVariant.Thumb, "image/webp", default));
+        // Disposed, because Windows refuses to clean up a folder with open files.
+        await using var original = await store.OpenReadAsync(tenant, neighbour, "image/png", default);
+        await using var rendition = await store.OpenDerivedAsync(tenant, neighbour, ImageVariant.Thumb, "image/webp", default);
+        Assert.NotNull(original);
+        Assert.NotNull(rendition);
     }
 
     [Fact]

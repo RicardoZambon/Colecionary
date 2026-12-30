@@ -4,6 +4,7 @@ import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { PhotoUploadService } from '../../../core/state/photo-upload.service';
 import { UiPhotoManager } from './photo-manager';
 
 @Component({
@@ -92,8 +93,11 @@ describe('UiPhotoManager', () => {
     const firstUp = el.querySelectorAll('.photo')[0].querySelectorAll('ui-reorder button')[0];
     const lastDown = el.querySelectorAll('.photo')[2].querySelectorAll('ui-reorder button')[1];
 
-    expect((firstUp as HTMLButtonElement).disabled).toBe(true);
-    expect((lastDown as HTMLButtonElement).disabled).toBe(true);
+    // aria-disabled, not the disabled attribute: ui-reorder keeps a boundary
+    // arrow focusable on purpose — the browser blows focus off an element the
+    // moment it becomes disabled. See UiReorder.move.
+    expect(firstUp.getAttribute('aria-disabled')).toBe('true');
+    expect(lastDown.getAttribute('aria-disabled')).toBe('true');
   });
 
   it('removes a photo by position, not by id', () => {
@@ -128,5 +132,36 @@ describe('UiPhotoManager', () => {
 
     // A ~104px tile pulling the original is the whole reported problem.
     expect(tile.style.backgroundImage).toContain('size=thumb');
+  });
+});
+
+describe('UiPhotoManager — the queue belongs to the surface showing it', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    TestBed.resetTestingModule();
+  });
+
+  it('does not carry a failure row over to the next item it mounts on', () => {
+    // `PhotoUploadService` is providedIn: 'root' with one shared queue, and
+    // `clear()` — whose own comment says it is "called when a page that owns the
+    // queue goes away" — had no caller anywhere. So a red "Larger than 5 MB" row
+    // for one item's 12 MB photo sat above a *different* item's dropzone,
+    // naming a file with nothing to do with it, for the rest of the session.
+    const { fixture } = mount();
+    const uploads = TestBed.inject(PhotoUploadService);
+
+    // A rejection needs no server: the type check is local, which is the whole
+    // reason the item page was routed through this service too.
+    const notAPhoto = new File([new Uint8Array(3)], 'sheet.pdf', { type: 'application/pdf' });
+    void uploads.add([notAPhoto], 3);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelectorAll('.upload--failed')).toHaveLength(1);
+
+    fixture.destroy();
+    expect(uploads.queue()).toHaveLength(0);
+
+    const next = TestBed.createComponent(HostComponent);
+    next.detectChanges();
+    expect(next.nativeElement.querySelectorAll('.upload--failed')).toHaveLength(0);
   });
 });

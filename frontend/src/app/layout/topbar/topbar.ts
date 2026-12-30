@@ -9,8 +9,16 @@ import { LayoutService } from '../../core/state/layout.service';
 import { ThemeService } from '../../core/state/theme.service';
 import { VaultStore } from '../../core/state/vault.store';
 import { pathOf } from '../../core/utils/groups.util';
-import { UiAvatar, UiButton, UiDropdown, UiFlag, UiIcon, UiTextInput } from '../../shared/ui';
+// Deep imports, not the `shared/ui` barrel: the barrel re-exports the lightbox,
+// the photo manager, the mosaic and the framing editor, and the top bar is in
+// the initial chunk — so naming the barrel here dragged all four into the first
+// bytes the browser downloads.
+import { UiAvatar } from '../../shared/ui/avatar/avatar';
+import { UiButton } from '../../shared/ui/button/button';
+import { UiDropdown } from '../../shared/ui/dropdown/dropdown';
+import { UiIcon } from '../../shared/ui/icon/icon';
 import { TPipe } from '../../shared/pipes/t.pipe';
+import { LangPicker } from '../lang-picker/lang-picker';
 import { NAV_DRAWER_ID, NAV_TOGGLE_ID } from '../nav-focus';
 
 /**
@@ -36,7 +44,7 @@ function slug(name: string): string {
 @Component({
   selector: 'app-topbar',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, TPipe, UiAvatar, UiButton, UiDropdown, UiFlag, UiIcon, UiTextInput],
+  imports: [LangPicker, RouterLink, TPipe, UiAvatar, UiButton, UiDropdown, UiIcon],
   templateUrl: './topbar.html',
   styleUrl: './topbar.scss',
 })

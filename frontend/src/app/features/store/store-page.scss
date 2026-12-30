@@ -22,7 +22,7 @@ h1 {
 
 .sub {
   font-size: 13px;
-  color: var(--muted);
+  color: var(--muted-strong);
   margin: 6px 0 0;
 }
 
@@ -54,7 +54,7 @@ h1 {
     .letter {
       font-family: var(--font-display);
       font-size: 20px;
-      color: var(--muted);
+      color: var(--muted-strong);
     }
 
     /* A block skeleton sizes its bar to its host, and the host is auto-height,
@@ -69,8 +69,10 @@ h1 {
       font-size: 9.5px;
       letter-spacing: 0.08em;
       text-transform: uppercase;
-      color: var(--accent);
-      border: 1px solid var(--accent);
+      /* Type, so the readable tier — measured 4.20:1 in devdark and 3.80:1 in
+         paper on the raw fill. The border keeps --accent: a border is a fill. */
+      color: var(--accent-strong);
+      border: var(--bw) solid var(--accent);
       border-radius: var(--pill);
       padding: 2px 9px;
     }
@@ -96,7 +98,7 @@ h1 {
     .meta {
       font-family: var(--font-mono);
       font-size: 10.5px;
-      color: var(--muted);
+      color: var(--muted-strong);
     }
 
     .desc {
@@ -119,8 +121,14 @@ h1 {
       .value {
         font-size: 12px;
         font-weight: 700;
-        color: var(--accent2);
+        /* Type, not a fill: --accent2 is a 3:1 token for bars and swatches. */
+        color: var(--accent2-strong);
       }
     }
   }
+}
+
+/* The empty state speaks for the whole grid, not for one cell of it. */
+.empty {
+  grid-column: 1 / -1;
 }

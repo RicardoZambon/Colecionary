@@ -706,6 +706,7 @@
     <tr><td>13</td><td class="nowrap"><code>AddSections</code></td><td><code>Catalog.Sections</code> e <code>Items.SectionId</code> (<code>nvarchar(64)</code>, default <code>''</code>)</td></tr>
     <tr><td>14</td><td class="nowrap"><code>AddFieldScopesAndCollectionFields</code></td><td><code>Collections.Fields</code> (<code>nvarchar(max)</code>, anulável). Uma coluna e nenhum backfill — <strong>e faltava um</strong>; veja abaixo</td></tr>
     <tr><td>15</td><td class="nowrap"><code>BackfillCopyCustomJson</code></td><td>Escreve <code>"Custom": []</code> em toda cópia de todo <code>Items.Copies</code> que ainda não tem a chave. Guardada por <code>EXISTS</code>, então rodar de novo é no-op</td></tr>
+    <tr><td>16</td><td class="nowrap"><code>RepairGroupIds</code></td><td>Dá um id válido a todo grupo cujo id era o próprio nome (<code>Launch era</code>, <code>Pokémon</code>) e reescreve as referências em grupos, seções e itens. Sem isso, a coleção recusa <strong>todo</strong> save, porque o PUT leva o documento inteiro. Sobe <code>Collections.Version</code>, senão uma página aberta antes do deploy gravaria os ids antigos de volta. <code>Down()</code> não faz nada: o esquema não muda</td></tr>
   </tbody>
 </table>
 </div>

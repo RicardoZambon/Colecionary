@@ -4,10 +4,14 @@ import { filter, firstValueFrom, map, tap } from 'rxjs';
 
 import { environment } from '../../../environments/environment';
 import { FocalPoint, ImageMeta, ImageVariant } from '../models';
+import { PhotoPreparer } from './photo-preparer';
 
 /**
  * Image upload/serving against the backend. Uploads are authenticated;
  * reads use the unguessable image id as capability so plain <img> tags work.
+ *
+ * Both uploads send what {@link PhotoPreparer} makes of the file, never the file
+ * itself: it can be too large, and it can say where the photo was taken.
  *
  * Framing lives here rather than on `VaultApi` for the same reason the binary
  * upload does: it is metadata about a picture, not part of the collection graph
@@ -16,10 +20,11 @@ import { FocalPoint, ImageMeta, ImageVariant } from '../models';
 @Injectable({ providedIn: 'root' })
 export class ImagesApi {
   private readonly http = inject(HttpClient);
+  private readonly photos = inject(PhotoPreparer);
 
   async upload(file: File): Promise<string> {
     const form = new FormData();
-    form.append('file', file);
+    form.append('file', await this.photos.prepare(file));
     const response = await firstValueFrom(
       this.http.post<{ id: string }>(`${environment.apiBaseUrl}/images`, form),
     );
@@ -35,9 +40,12 @@ export class ImagesApi {
    * batch long enough that the gallery genuinely needs the feedback; a single
    * banner does not.
    */
-  uploadWithProgress(file: File, onProgress: (fraction: number) => void): Promise<string> {
+  async uploadWithProgress(
+    file: File,
+    onProgress: (fraction: number) => void,
+  ): Promise<string> {
     const form = new FormData();
-    form.append('file', file);
+    form.append('file', await this.photos.prepare(file));
     return firstValueFrom(
       this.http
         .post<{ id: string }>(`${environment.apiBaseUrl}/images`, form, {

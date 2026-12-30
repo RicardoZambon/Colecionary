@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Vault.Application.Collections.Dtos;
+using Vault.Application.Store;
 using Vault.Infrastructure.Persistence;
 
 namespace Vault.IntegrationTests;
@@ -91,7 +92,8 @@ public class LegacyRowCompatibilityTests(VaultApiFactory factory)
             .Single(row => row.Collection == collectionId && row.Item == itemId)
             .Copies;
 
-    private async Task MigrateTo(string target)
+    /// <summary>Null goes to the newest migration.</summary>
+    private async Task MigrateTo(string? target)
     {
         using var scope = factory.Services.CreateScope();
         // IMigrator is one of EF's internal services, so it comes from the
@@ -177,9 +179,123 @@ public class LegacyRowCompatibilityTests(VaultApiFactory factory)
         {
             // Never leave the shared database a step behind, or a row rewritten,
             // whatever failed.
-            await MigrateTo(AfterTheBackfill);
+            await MigrateTo(null);
             await RestoreCopies(before);
             await client.DeleteAsync($"/api/collections/{created.Id}");
+        }
+    }
+
+    /// <summary>
+    /// A group whose id is its display name used to make its collection refuse
+    /// every save. The migration gives it an id the API accepts.
+    /// </summary>
+    /// <remarks>
+    /// The old ids are written by hand, unlike the shapes above: migrating down
+    /// cannot bring them back, because the rename does not record what it
+    /// replaced.
+    /// </remarks>
+    [Fact]
+    public async Task ACollectionWhoseGroupIdIsAName_CanBeSavedAfterTheMigration()
+    {
+        var client = await factory.CreateAuthenticatedClientAsync("marcus@example.com");
+        var created = (await (await client.PostAsJsonAsync(
+            "/api/collections",
+            new CreateCollectionRequest("Named ids", "Rows from before")))
+            .Content.ReadFromJsonAsync<CollectionDto>())!;
+
+        try
+        {
+            (await client.PutCollectionAsync(created with
+            {
+                Groups =
+                [
+                    new GroupNodeDto("root", "Pokémon", null, []),
+                    new GroupNodeDto("child", "Launch era", "root", []),
+                    new GroupNodeDto("fine", "Fine", null, []),
+                ],
+                Sections = [new SectionDto("s1", "child", "Gold")],
+                Items =
+                [
+                    new ItemDto("i1", "In the child", "", 1997, 45, "child", [], "", [], SectionId: "s1"),
+                    new ItemDto("i2", "In the good one", "", 1997, 45, "fine", [], "", []),
+                    new ItemDto("i3", "In none", "", 1997, 45, "", [], "", []),
+                ],
+            })).EnsureSuccessStatusCode();
+
+            await MigrateTo(AfterTheBackfill);
+            await using (var connection = new SqlConnection(factory.ConnectionString))
+            {
+                await connection.OpenAsync();
+                await using var command = connection.CreateCommand();
+                command.CommandText =
+                    """
+                    UPDATE Catalog.Groups SET ParentId = N'Pokémon' WHERE CollectionId = @c AND ParentId = N'root';
+                    UPDATE Catalog.Groups SET Id = N'Pokémon' WHERE CollectionId = @c AND Id = N'root';
+                    UPDATE Catalog.Groups SET Id = N'Launch era' WHERE CollectionId = @c AND Id = N'child';
+                    UPDATE Catalog.Sections SET GroupId = N'Launch era' WHERE CollectionId = @c;
+                    UPDATE Catalog.Items SET GroupId = N'Launch era' WHERE CollectionId = @c AND GroupId = N'child';
+                    """;
+                command.Parameters.AddWithValue("@c", created.Id);
+                await command.ExecuteNonQueryAsync();
+            }
+
+            var legacy = (await client.GetVersionedCollectionsAsync()).Single(c => c.Collection.Id == created.Id);
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.PutCollectionAsync(legacy.Collection)).StatusCode);
+
+            await MigrateTo(null);
+
+            var repaired = (await client.GetVersionedCollectionsAsync()).Single(c => c.Collection.Id == created.Id);
+            // A page opened before the migration holds the old ids. Its save has
+            // to be refused as stale rather than bring them back.
+            Assert.NotEqual(legacy.Version, repaired.Version);
+            Assert.Equal(HttpStatusCode.OK, (await client.PutCollectionAsync(repaired.Collection)).StatusCode);
+
+            var root = repaired.Collection.Groups.Single(g => g.Name == "Pokémon");
+            var child = repaired.Collection.Groups.Single(g => g.Name == "Launch era");
+            Assert.Equal(root.Id, child.ParentId);
+            Assert.Equal(child.Id, Assert.Single(repaired.Collection.Sections).GroupId);
+            Assert.Equal([child.Id, "fine", ""], repaired.Collection.Items.Select(i => i.GroupId));
+        }
+        finally
+        {
+            await MigrateTo(null);
+            await client.DeleteAsync($"/api/collections/{created.Id}");
+        }
+    }
+
+    [Fact]
+    public async Task EverySeededCollectionAndStoreChecklist_CanBeSavedUnchanged()
+    {
+        var client = await factory.CreateAuthenticatedClientAsync("marcus@example.com");
+        var existing = (await client.GetCollectionsAsync()).Select(c => c.Id).ToHashSet();
+        var listings = (await client.GetFromJsonAsync<List<StoreListingDto>>("/api/store/listings"))!;
+        var imported = listings.Select(l => l.Id).Where(id => !existing.Contains(id)).ToList();
+        Assert.NotEmpty(imported);
+
+        try
+        {
+            foreach (var id in imported)
+            {
+                (await client.PostAsync($"/api/collections/import/{id}", null)).EnsureSuccessStatusCode();
+            }
+
+            foreach (var collection in await client.GetCollectionsAsync())
+            {
+                var response = await client.PutCollectionAsync(collection);
+                Assert.True(
+                    response.IsSuccessStatusCode,
+                    $"{collection.Id}: {await response.Content.ReadAsStringAsync()}");
+                Assert.All(
+                    collection.Items.Where(i => i.GroupId.Length > 0),
+                    item => Assert.Contains(collection.Groups, g => g.Id == item.GroupId));
+            }
+        }
+        finally
+        {
+            foreach (var id in imported)
+            {
+                await client.DeleteAsync($"/api/collections/{id}");
+            }
         }
     }
 }

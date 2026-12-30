@@ -115,11 +115,11 @@ public static class SeedData
                 Members = [Member("cards", "Ana Pereira", "ana@example.com", "AP", MemberRole.Viewer)],
                 Items =
                 [
-                    Item("cards", "charizard", "Charizard Holo (Base Set)", 1999, Condition.Mint, 4200, 3100, "Pokémon", ["graded", "psa8"], "charizard_base.jpg", "Base Set Unlimited Charizard, PSA 8. Strong centering, minor whitening on the back only.", Custom(("Grade", "PSA 8"), ("Cert no.", "82736411"))),
-                    Item("cards", "blastoise", "Blastoise Holo (Base Set)", 1999, Condition.Good, 380, 240, "Pokémon", ["raw"], "blastoise_base.jpg", "Raw Base Set Blastoise, light edgewear. Solid candidate for grading.", Custom(("Grade", "Raw (est. 6-7)"))),
+                    Item("cards", "charizard", "Charizard Holo (Base Set)", 1999, Condition.Mint, 4200, 3100, "Pokemon", ["graded", "psa8"], "charizard_base.jpg", "Base Set Unlimited Charizard, PSA 8. Strong centering, minor whitening on the back only.", Custom(("Grade", "PSA 8"), ("Cert no.", "82736411"))),
+                    Item("cards", "blastoise", "Blastoise Holo (Base Set)", 1999, Condition.Good, 380, 240, "Pokemon", ["raw"], "blastoise_base.jpg", "Raw Base Set Blastoise, light edgewear. Solid candidate for grading.", Custom(("Grade", "Raw (est. 6-7)"))),
                     Item("cards", "shivan", "Shivan Dragon (Revised)", 1994, Condition.Good, 45, 30, "Magic", ["raw"], "shivan_revised.jpg", "Revised edition Shivan Dragon, lightly played. Childhood nostalgia pull.", Custom(("Set", "Revised (3ED)")), extraCopies: [Copy("shivan_c2", Condition.Fair, 18, CopyStatus.ForTrade, value: 25, acquiredOn: new DateOnly(2021, 9, 30), notes: "Playset spare, moderate edge wear.")]),
                     Item("cards", "griffey", "Ken Griffey Jr. RC (Upper Deck)", 1989, Condition.Mint, 120, 60, "Sports", ["rookie"], "griffey_rc.jpg", "The iconic 1989 Upper Deck #1 rookie card. Sharp corners, clean surface.", Custom(("Card no.", "#1"))),
-                    Item("cards", "venusaur", "Venusaur Holo (Base Set)", 1999, Condition.Good, 340, 0, "Pokémon", ["wanted"], "venusaur_base.jpg", "The missing starter — would complete the Base Set holo trio.", [], owned: false),
+                    Item("cards", "venusaur", "Venusaur Holo (Base Set)", 1999, Condition.Good, 340, 0, "Pokemon", ["wanted"], "venusaur_base.jpg", "The missing starter — would complete the Base Set holo trio.", [], owned: false),
                 ],
             },
             new()
@@ -318,8 +318,9 @@ public static class SeedData
     // --- helpers ---
 
     /// <summary>Flat root groups whose fields are all plain text.</summary>
+    // The name doubles as the id here, so it must survive the id rule: no accents.
     private static List<Group> FlatGroups(string collectionId, params (string Name, string[] Fields)[] defs) =>
-        [.. defs.Select((d, i) => Group(collectionId, d.Name, d.Name, null, [.. d.Fields.Select(f => Field(f))], i))];
+        [.. defs.Select((d, i) => Group(collectionId, d.Name.Replace('é', 'e'), d.Name, null, [.. d.Fields.Select(f => Field(f))], i))];
 
     private static GroupField Field(
         string name,

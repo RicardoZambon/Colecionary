@@ -203,6 +203,45 @@
   </p>
 </div>
 
+<h3 id="fim-sessao">2b · Terminar a sessão — os dois fins, e o reset</h3>
+
+<ol class="steps">
+  <li>
+    <strong>Por escolha:</strong> <code>AuthService.logout()</code> limpa a
+    sessão, chama <code>SessionReset.run()</code> e navega para
+    <code>/login</code>. Sem mensagem — a pessoa pediu isso.
+  </li>
+  <li>
+    <strong>Por expiração:</strong> um 401 no meio da sessão leva o
+    <code>authInterceptor</code> a chamar <code>sessionExpired()</code>, que lê
+    <code>router.url</code> <em>antes</em> de desmontar a sessão e navega para
+    <code>/login</code> com <code>expired=1</code> e <code>returnUrl</code>. O
+    cartão de login desenha a frase <code>login.expired</code> e, depois de
+    entrar, devolve a pessoa à tela em que estava. Isto existe porque o
+    <code>errorInterceptor</code> exclui 401 de propósito (“401 é do
+    authInterceptor”): enquanto o authInterceptor não dizia nada, um timeout de
+    sessão era a <em>única</em> falha HTTP do app sem repórter — a tela
+    simplesmente virava o formulário de login, o que se lê como o app deslogando
+    a pessoa ao acaso.
+  </li>
+  <li>
+    <code>SessionReset</code> é um registro sem dependências em
+    <code>core/auth</code>: cada store se inscreve no próprio construtor e
+    <code>AuthService</code> só chama <code>run()</code>. Síncrono, porque o
+    chamador navega em seguida; e um handler que estoura não interrompe os
+    outros.
+    <span class="where">frontend: core/auth/session-reset.ts</span>
+  </li>
+  <li>
+    <code>VaultStore.reset()</code> é o handler que importa. Sem ele, entrar como
+    outra pessoa no mesmo tab mostrava o acervo da conta anterior:
+    <code>ensureLoaded()</code> abre com <code>if (this.loaded()) return;</code>
+    e <code>GET /api/collections</code> nunca acontecia. Detalhes e medição em
+    <a href="security.html#auth">Segurança → terminar uma sessão</a> e
+    <a href="decisions.html">ADR-76</a>.
+  </li>
+</ol>
+
 <h2 id="bootstrap">3 · Carregar o app — e o que acontece quando falha</h2>
 
 <p>
@@ -389,18 +428,41 @@
   </li>
   <li>
     <strong>Abrir move o foco para o primeiro item de navegação</strong>
-    (<code>viewChild('firstLink')</code> num <code>effect</code>). Abrir sem mover
-    o foco deixa o usuário de teclado exatamente onde estava, tabulando por uma
-    página que ele já não vê.
+    (<code>viewChild('firstLink')</code> num
+    <strong><code>afterRenderEffect</code></strong>). Abrir sem mover o foco
+    deixa o usuário de teclado exatamente onde estava, tabulando por uma página
+    que ele já não vê. E precisa ser <em>depois</em> do render, não um
+    <code>effect</code> comum: <code>.focus()</code> dentro de uma subárvore
+    <code>inert</code> é ignorado em silêncio, e um <code>effect</code> rodava
+    antes do binding que levanta o <code>inert</code> desta própria gaveta — o
+    foco ficava no ☰, ou no <code>&lt;body&gt;</code> depois que o topbar passou
+    a ficar inert atrás dele, e aí <strong>o Escape também parava de
+    funcionar</strong>, porque o handler do <code>Shell</code> nunca vê um
+    keydown que aconteceu fora dele.
+  </li>
+  <li>
+    <strong>Enquanto a gaveta está aberta, o resto do documento é
+    <code>inert</code> e <code>aria-hidden</code></strong> —
+    <code>&lt;app-topbar&gt;</code> e <code>&lt;main&gt;</code>, ligados ao
+    <code>navModal()</code> do <code>Shell</code>. A gaveta é apresentada
+    modalmente (scrim, página escurecida, Escape fecha) mas não é um
+    <code>ui-dialog</code>, então não herda trap de foco nenhum: sem isso o Tab
+    descia a nav, passava pelo scrim e entrava na página embaixo, escurecida e
+    ilegível — o usuário digitando num formulário que não consegue ver. O scrim
+    vem <em>antes</em> da gaveta na ordem do DOM, para ser uma barreira na borda
+    e não uma parada <em>entre</em> a nav e a página.
   </li>
   <li>
     <strong>Escape, o scrim e o ✕ fecham e devolvem o foco ao ☰.</strong> O foco
     tem de <em>voltar</em>: a gaveta fica <code>inert</code> ao fechar, então quem
     tinha foco lá dentro é despejado no <code>&lt;body&gt;</code> e o próximo Tab
     recomeça do topo do documento. Os três caminhos concordam por
-    <code>focusNavToggle(document)</code> — um id é o menor contrato possível entre
-    a topbar, a sidebar e o shell, que não podem trocar
-    <code>ElementRef</code>.
+    <code>focusNavToggle(document, injector)</code> — um id é o menor contrato
+    possível entre a topbar, a sidebar e o shell, que não podem trocar
+    <code>ElementRef</code>. O <code>injector</code> está ali porque a função
+    foca por <code>afterNextRender</code>: o botão de destino vive no topbar,
+    que é inert enquanto a gaveta está aberta, e focar no mesmo turno em que se
+    fecha roda antes do binding que lhe devolve o foco.
     <span class="where">frontend: layout/nav-focus.ts</span>
   </li>
   <li>
@@ -986,8 +1048,18 @@
   <li>
     <code>ui-photo-manager</code> recebe os arquivos (dropzone ou seletor) e
     chama <code>PhotoUploadService.add(files, remaining)</code>: fila
-    <strong>sequencial</strong>, com progresso por arquivo, limite de 5 MB
+    <strong>sequencial</strong>, com progresso por arquivo.
+  </li>
+  <li>
+    <code>ImagesApi</code> passa o arquivo pelo <code>PhotoPreparer</code>, que
+    <strong>redesenha a foto</strong> antes do envio. Ela sai em pé, sem os dados
+    que a câmera esconde no arquivo (o local, por exemplo) e com no máximo 5 MB
     (<code>MAX_UPLOAD_BYTES</code>, espelhando <code>ImageService.MaxBytes</code>).
+    A qualidade cai primeiro; o tamanho, só se for preciso, e nunca abaixo do que
+    a página do item desenha. Um formato que o navegador não abre, como HEIC em
+    alguns deles, vira uma linha de falha que diz o que fazer. GIF passa intacto,
+    porque redesenhar pararia a animação. O banner e o ícone seguem o mesmo
+    caminho.
   </li>
   <li>
     <code>POST /api/images</code> multipart, autenticado.
@@ -1060,6 +1132,12 @@
     <code>ImportStoreListingAsync</code> deriva <code>target</code> de cada grupo
     a partir da contagem de itens do listing: um checklist curado
     <em>é</em> o conjunto declarado.
+  </li>
+  <li>
+    O listing só conhece os grupos <strong>pelo nome</strong>, e nome não é id.
+    Um nome com espaço ou acento recebe um id gerado
+    (<code>PublicIdRepair.Usable</code>). Usar o nome como id criava uma coleção
+    que abria normalmente e recusava toda edição.
   </li>
   <li>
     A resposta traz <code>ETag</code>, então o cliente já sai sincronizado e a
@@ -1163,6 +1241,11 @@ images/{imageId}.{ext}    <span class="c"># todas as imagens que o tenant possui
     passa pelos mesmos quatro lugares: DTO, <code>PublicIdRepair</code>,
     <code>ReplaceGraph</code> e este restore.
     <span class="where">backend: Vault.Application/Import/ImportService.cs</span>
+  </li>
+  <li>
+    Um grupo cujo pai não veio no arquivo <strong>sobe para a raiz</strong>. O
+    validador recusa um pai inexistente, então manter a referência perderia o
+    backup inteiro por causa de um grupo.
   </li>
   <li>
     Criar em vez de sobrescrever mantém o id do arquivo quando ele está livre
@@ -1376,6 +1459,11 @@ images/{imageId}.{ext}    <span class="c"># todas as imagens que o tenant possui
     regra: um descendente homônimo do ancestral não é endereçável por nome
     simples de dentro dele; importe do nível de cima, onde o caminho separa os
     dois.
+    <strong>Uma barra pode fazer parte do nome.</strong> A célula inteira é
+    comparada primeiro, e a caminhada tenta sempre o nome mais longo: em
+    <code>Rock / AC/DC / Live</code> há três níveis, não quatro. Sem isso, o grupo
+    <code>AC/DC</code> ganhava um gêmeo <code>AC</code> com um <code>DC</code>
+    dentro, cheio de itens repetidos.
   </li>
   <li>
     <strong>O último nível do caminho pode ser uma seção.</strong> Antes de criar
@@ -1404,6 +1492,10 @@ images/{imageId}.{ext}    <span class="c"># todas as imagens que o tenant possui
     Uma issue carrega uma <strong>chave</strong> de mensagem, nunca a frase: o
     util não tem injector, e um util que devolvesse português seria uma segunda
     cópia do catálogo, divergindo em silêncio.
+    Os <strong>limites do servidor</strong> são conferidos aqui também (tamanho
+    dos textos, ano, valor, exemplares). A importação é um PUT só: uma linha fora
+    do limite passava pela prévia e depois derrubava o arquivo inteiro. Um ano ou
+    valor em palavras também vira issue; antes, “a combinar” gravava zero.
   </li>
   <li>
     <strong>Duplicados são uma escolha, e o padrão é não escrever.</strong> Um
@@ -1485,7 +1577,7 @@ images/{imageId}.{ext}    <span class="c"># todas as imagens que o tenant possui
   <p>
     Limites deliberados: <strong>2000 linhas</strong> por importação (acima disso
     um PUT de documento inteiro deixa de ser uma unidade de trabalho razoável) e
-    <strong>99 exemplares</strong> por linha (um erro de digitação vira objetos
+    <strong>50 exemplares</strong> por linha, o mesmo teto do servidor (um erro de digitação vira objetos
     físicos que a coleção afirma ter). Seções são <em>casadas</em>, nunca criadas:
     a identidade de uma seção é a posição dela no array, e um arquivo não tem como
     dizer onde uma nova entraria. E <strong>campos por exemplar não passam por
@@ -1493,6 +1585,58 @@ images/{imageId}.{ext}    <span class="c"># todas as imagens que o tenant possui
     dela: uma linha por item não tem como carregar os valores de N cópias. Quem
     precisa deles inteiros usa o
     <a href="#arquivo">arquivo de backup</a>, que carrega o documento completo.
+  </p>
+</div>
+
+<h2 id="csv-export">17 · Exportar os itens para uma planilha</h2>
+
+<ol class="steps">
+  <li>
+    <em>Exportar</em>, no cabeçalho da coleção, baixa <strong>todos</strong> os
+    itens, com qualquer filtro ligado: um arquivo com metade da coleção pareceria
+    inteiro. É leitura, então um Viewer também tem o botão. Nada vai ao servidor.
+    <span class="where">frontend: features/collection/csv-import/csv-export.ts</span>
+  </li>
+  <li>
+    As colunas são as que a importação já lê, mais <strong><code>ID do
+    item</code></strong>. Por ele a importação acha o item certo mesmo que a linha
+    mude o nome ou o grupo, e separa dois itens de mesmo nome. Cada item atende a
+    uma linha só: uma linha copiada para criar outro item não sobrescreve o
+    primeiro.
+  </li>
+  <li>
+    <strong>Uma célula que ainda diz o que a exportação escreveu não muda
+    nada.</strong> Exportar, importar de volta e escolher <em>Atualizar</em> deixa
+    a coleção idêntica, inclusive o que a planilha não mostra.
+  </li>
+  <li>
+    <strong>Caminhos sem ambiguidade.</strong> Uma barra dentro do nome sai
+    dobrada: <code>AC//DC</code>. Quando o nome sozinho poderia indicar outro
+    grupo, a célula começa com uma barra e é lida como caminho completo, a partir
+    do topo da coleção e com os nomes exatos: <code>/ Prata / Ouro</code>.
+  </li>
+  <li>
+    Exemplares de estados diferentes saem como <code>Perfeito ×2 + Bom</code>. Um
+    campo custom cujo nome parece outra coluna sai como
+    <code>Campo: Estado</code>. A importação lê as duas formas.
+  </li>
+  <li>
+    Um texto que uma planilha executaria como fórmula ganha um apóstrofo na
+    frente, e a importação o tira (<code>guardCell</code> e
+    <code>unguardCell</code>).
+  </li>
+</ol>
+
+<div class="callout warn">
+  <span class="label">O que não está na planilha</span>
+  <p>
+    Fotos, e o que é de cada exemplar: preço pago, data, notas e campos por
+    exemplar. Ao importar de volta na mesma coleção, tudo isso fica como está. Em
+    <em>outra</em> coleção não há de onde tirar. Lá as seções também não voltam,
+    porque a importação nunca as cria, e dois grupos irmãos com o mesmo nome viram
+    um. Para uma cópia completa, use o
+    <a href="#arquivo">arquivo de backup</a>. Acima de 2000 itens, a planilha
+    precisa ser dividida antes de voltar.
   </p>
 </div>
 

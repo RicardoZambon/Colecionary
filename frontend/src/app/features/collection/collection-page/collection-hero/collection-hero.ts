@@ -81,6 +81,9 @@ export class CollectionHero {
    * that draws the action — the same division `applied` follows on the bulk bar.
    */
   readonly importRequested = output<void>();
+
+  /** "Export" was pressed. The page answers it: it knows of a drag not yet saved. */
+  readonly exportRequested = output<void>();
   /**
    * Nothing catalogued *and* no declared set — the one case where the whole
    * numeric apparatus is meaningless rather than merely low.

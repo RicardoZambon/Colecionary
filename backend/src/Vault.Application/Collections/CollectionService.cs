@@ -3,6 +3,7 @@ using Vault.Application.Abstractions;
 using Vault.Application.Archives;
 using Vault.Application.Collections.Dtos;
 using Vault.Application.Common;
+using Vault.Application.Import;
 using Vault.Application.Resources;
 using Vault.Domain.Entities;
 
@@ -213,6 +214,12 @@ public class CollectionService(
 
         var tenantId = currentTenant.TenantId;
         var importedAt = timeProvider.GetUtcNow();
+        // A listing knows its groups by name only. A name is not an id: one with
+        // a space or an accent is refused by the validator, and since every save
+        // sends the whole collection, a single such group blocks them all.
+        var groupIds = listing.Groups
+            .Distinct(StringComparer.Ordinal)
+            .ToDictionary(name => name, name => PublicIdRepair.Usable(name, "g"), StringComparer.Ordinal);
         var collection = new Collection
         {
             TenantId = tenantId,
@@ -225,7 +232,7 @@ public class CollectionService(
             {
                 TenantId = tenantId,
                 CollectionId = listing.Id,
-                Id = name,
+                Id = groupIds[name],
                 Name = name,
                 ParentId = null,
                 Fields = [],
@@ -245,7 +252,7 @@ public class CollectionService(
                 Name = it.Name,
                 Year = it.Year,
                 Value = it.Value,
-                GroupId = it.Group,
+                GroupId = groupIds.GetValueOrDefault(it.Group, ""),
                 Img = it.Img,
                 Tags = ["wanted"],
                 Custom = [],
